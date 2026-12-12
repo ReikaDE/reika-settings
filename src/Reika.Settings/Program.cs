@@ -1,0 +1,109 @@
+// SPDX-FileCopyrightText: 2026 ReikaDE contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Reika.Desktop;
+using Reika.Settings.Files;
+using Reika.Settings.Pages;
+using Reika.UI;
+using Reika.UI.Theme;
+using Tmds.DBus.Protocol;
+using L = Reika.Localization.Localization;
+
+// A Wayland desktop's settings: Linux only.
+[assembly: System.Runtime.Versioning.SupportedOSPlatform("linux")]
+
+namespace Reika.Settings;
+
+/// <summary>
+/// Reika's settings app. <c>--page ID</c> opens a page (<c>appearance</c>);
+/// when the app runs already, it opens the page there and ends.
+/// <c>--theme ID</c> and <c>--language TAG</c> override the settings, and
+/// <c>--session-bus ADDRESS</c> names the bus for the one window (the
+/// environment's by default; <c>none</c> for no bus).
+/// </summary>
+public static class Program
+{
+    /// <summary>Starts the app.</summary>
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        var page = Option(args, "--page") ?? "";
+        var bus = Option(args, "--session-bus") ?? DBusAddress.Session;
+        if (bus is "none")
+            bus = null;
+        if (bus is not null && Instance.AskRunning(bus, page))
+        {
+            Log.Write($"opened {(page.Length == 0 ? "the window" : page)} in the running app");
+            return 0;
+        }
+        Appearance.Problem += (_, p) => Log.Write($"theme: {p}");
+        L.Problem += (_, p) => Log.Write($"localization: {p.Description}");
+        if (Option(args, "--language") is { } language)
+            L.SetLanguage(language);
+        if (Option(args, "--theme") is { } theme)
+            Appearance.Override(theme);
+        Bus = bus;
+        FirstPage = page;
+        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    internal static string? Bus { get; private set; }
+
+    internal static string FirstPage { get; private set; } = "";
+
+    /// <summary>Also used by Avalonia's designer.</summary>
+    public static AppBuilder BuildAvaloniaApp() =>
+        AppBuilder.Configure<App>().UseReika("org.reika.Settings").LogToTrace();
+
+    internal static string? Option(string[] args, string name)
+    {
+        var at = Array.IndexOf(args, name);
+        return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+    }
+
+    /// <summary>Every page, in the sidebar's order within its group.</summary>
+    internal static IReadOnlyList<SettingsPage> Pages(SettingsContext context) => [new AppearancePage(context)];
+}
+
+sealed class App : Application
+{
+    SettingsContext? _context;
+    Instance? _instance;
+
+    public override void Initialize()
+    {
+        Styles.Add(new ReikaTheme());
+        Styles.Add(new SettingsStyles());
+        Appearance.Follow();
+    }
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            _context = new SettingsContext(Components.Comp(), Components.Shell(), XdgEnvironment.FromProcess());
+            var window = new SettingsWindow(_context, Program.Pages(_context), Program.FirstPage);
+            desktop.MainWindow = window;
+            desktop.Exit += (_, _) =>
+            {
+                _instance?.Dispose();
+                _context?.Dispose();
+            };
+            if (Program.Bus is { } bus)
+                _ = StartInstanceAsync(bus, window);
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    async Task StartInstanceAsync(string bus, SettingsWindow window)
+    {
+        _instance = await Instance.StartAsync(bus, page =>
+        {
+            Log.Write($"open {(page.Length == 0 ? "the window" : page)}");
+            window.Open(page);
+            window.Activate();
+        });
+    }
+}

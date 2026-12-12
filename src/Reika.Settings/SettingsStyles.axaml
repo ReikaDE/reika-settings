@@ -1,0 +1,81 @@
+<!-- SPDX-FileCopyrightText: 2026 ReikaDE contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The settings app's parts, as the guide's SettingsApp draws them: the
+     sidebar's rows in the launcher's category style, search results, and
+     wallpaper tiles. -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:r="using:Reika.UI.Controls"
+        x:Class="Reika.Settings.SettingsStyles">
+  <Styles.Resources>
+    <!-- A flat row: no edge, its own states. -->
+    <ControlTheme x:Key="Reika.Settings.Row" TargetType="Button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Reika.Brush.InkMuted}" />
+      <Setter Property="FontFamily" Value="{DynamicResource Reika.Font.Ui}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Padding" Value="8,7" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FocusAdorner" Value="{StaticResource Reika.FocusRing.Inside}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <r:ChamferBorder Name="frame" Background="{TemplateBinding Background}"
+                           Chamfer="0" Padding="{TemplateBinding Padding}">
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Background="Transparent"
+                              Content="{TemplateBinding Content}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                              TextElement.Foreground="{TemplateBinding Foreground}" />
+          </r:ChamferBorder>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource Reika.Brush.Ink}" />
+      </Style>
+      <!-- The current page: cyan on cyan-haze, with a cyan line on its left. -->
+      <Style Selector="^.current">
+        <Setter Property="Foreground" Value="{DynamicResource Reika.Brush.Cyan}" />
+        <Setter Property="Background" Value="{DynamicResource Reika.Brush.CyanHaze}" />
+      </Style>
+      <Style Selector="^.current /template/ r|ChamferBorder#frame">
+        <Setter Property="AccentSide" Value="Left" />
+        <Setter Property="AccentBrush" Value="{DynamicResource Reika.Brush.Cyan}" />
+        <Setter Property="AccentThickness" Value="2" />
+      </Style>
+      <!-- A search result: ink, a cyan haze on hover and on the first. -->
+      <Style Selector="^.result">
+        <Setter Property="Foreground" Value="{DynamicResource Reika.Brush.Ink}" />
+        <Setter Property="Padding" Value="10,8" />
+      </Style>
+      <Style Selector="^.result:pointerover, ^.result.first">
+        <Setter Property="Background" Value="{DynamicResource Reika.Brush.CyanHaze}" />
+      </Style>
+      <!-- A wallpaper tile: the picture with a line around it, cyan when chosen. -->
+      <Style Selector="^.tile">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Width" Value="120" />
+        <Setter Property="Height" Value="68" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="FocusAdorner" Value="{StaticResource Reika.FocusRing.Square}" />
+      </Style>
+      <Style Selector="^.tile /template/ r|ChamferBorder#frame">
+        <Setter Property="EdgeBrush" Value="{DynamicResource Reika.Brush.Line}" />
+        <Setter Property="EdgeThickness" Value="1" />
+      </Style>
+      <Style Selector="^.tile:pointerover /template/ r|ChamferBorder#frame">
+        <Setter Property="EdgeBrush" Value="{DynamicResource Reika.Brush.InkMuted}" />
+      </Style>
+      <Style Selector="^.tile.current">
+        <Setter Property="Background" Value="Transparent" />
+      </Style>
+      <Style Selector="^.tile.current /template/ r|ChamferBorder#frame">
+        <Setter Property="AccentSide" Value="None" />
+        <Setter Property="EdgeBrush" Value="{DynamicResource Reika.Brush.Cyan}" />
+        <Setter Property="EdgeThickness" Value="2" />
+      </Style>
+    </ControlTheme>
+  </Styles.Resources>
+</Styles>

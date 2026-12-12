@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <!-- Shipped builds are NativeAOT: keep trimming and AOT analyzers on from the start. -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <Authors>ReikaDE contributors</Authors>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/ReikaDE/reika-settings</RepositoryUrl>
+  </PropertyGroup>
+  <PropertyGroup>
+    <!-- reika-toolkit's checkout, beside this one unless REIKA_TOOLKIT_DIR
+         says where (CI checks it out at TOOLKIT_REV). -->
+    <ReikaToolkitDir Condition="'$(ReikaToolkitDir)' == ''">$(REIKA_TOOLKIT_DIR)</ReikaToolkitDir>
+    <ReikaToolkitDir Condition="'$(ReikaToolkitDir)' == ''">$(MSBuildThisFileDirectory)../reika-toolkit</ReikaToolkitDir>
+  </PropertyGroup>
+</Project>

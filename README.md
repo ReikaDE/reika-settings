@@ -1,0 +1,54 @@
+# reika-settings
+
+Part of [Reika DE](https://github.com/ReikaDE), a Wayland desktop environment.
+
+Reika's settings app. It keeps no settings of its own: each page changes
+the files of the component that reads them, and the component applies a
+change as soon as its file is saved, the same as for a change made by
+hand.
+
+| Component | File |
+| --- | --- |
+| The compositor | `~/.config/reika/comp/config.toml` |
+| The shell | `~/.config/reika/shell/shell.toml` |
+
+Only the key that changes is written. Comments, the order of keys, and keys
+the app does not know stay as they were. A file with a mistake is never
+changed: the page names the file and the line, and its settings stay
+read-only until the mistake is fixed. **Defaults** removes the page's keys
+from your files, so the built-in values apply again.
+
+## Running
+
+```sh
+reika-settings                     # the window, or the running one
+reika-settings --page appearance   # opens a page, in the running app if there is one
+```
+
+There is one window per session. The app owns `org.reika.Settings` on the
+session bus, and a second start asks the first to open its page:
+`org.reika.Settings.Open(s page)` at `/org/reika/Settings`.
+
+`--theme ID` and `--language TAG` override the settings for this window;
+`--session-bus ADDRESS` names another bus (`none` for no bus).
+
+## Building
+
+Requires [`just`](https://github.com/casey/just), the .NET SDK, and the
+`reika-toolkit` checkout beside this one (or `REIKA_TOOLKIT_DIR`).
+
+```sh
+just build
+just test
+just run Reika.Settings --page appearance
+```
+
+The headless tests start `reika-comp` from the checkout beside this one
+(`REIKA_COMP` names another). Set `REIKA_SHOTS` to a folder to keep their
+screenshots.
+
+See `CONTRIBUTING.md` for the rules every Reika repository follows.
+
+## License
+
+`GPL-3.0-or-later`, see `LICENSES/`.

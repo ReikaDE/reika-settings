@@ -1,0 +1,16 @@
+<!-- SPDX-FileCopyrightText: 2026 ReikaDE contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<Project>
+  <!-- As in reika-toolkit: a project's Fluent catalogs (i18n/) are embedded
+       for Reika.Localization and given to the toolkit's generator, which
+       makes the Strings class and reports user-visible literals (RKL100). -->
+  <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/i18n')">
+    <EmbeddedResource Include="i18n/**/*.ftl" LogicalName="i18n/%(RecursiveDir)%(Filename)%(Extension)" />
+    <AdditionalFiles Include="i18n/**/*.ftl" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ReikaAnalyzers)' != 'false'">
+    <ProjectReference Include="$(ReikaToolkitDir)/src/Reika.Localization.Generator/Reika.Localization.Generator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <CompilerVisibleProperty Include="RootNamespace" />
+  </ItemGroup>
+</Project>

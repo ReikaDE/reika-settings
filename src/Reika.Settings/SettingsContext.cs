@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 ReikaDE contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using Reika.Desktop;
+using Reika.Settings.Files;
+
+namespace Reika.Settings;
+
+/// <summary>What every page shares: the components' files, where to look for things, and the window's status line.</summary>
+sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvironment xdg) : IDisposable
+{
+    /// <summary>The compositor's settings.</summary>
+    public SettingsSource Comp { get; } = comp;
+
+    /// <summary>The shell's settings.</summary>
+    public SettingsSource Shell { get; } = shell;
+
+    /// <summary>The XDG folders: icons, cursors, pictures.</summary>
+    public XdgEnvironment Xdg { get; } = xdg;
+
+    /// <summary>A change could not be saved (the reason), or null when the last one was.</summary>
+    public event EventHandler<string?>? Problem;
+
+    public void Report(string? problem) => Problem?.Invoke(this, problem);
+
+    public IEnumerable<SettingsSource> All => [Comp, Shell];
+
+    public void Dispose()
+    {
+        Comp.Dispose();
+        Shell.Dispose();
+    }
+}

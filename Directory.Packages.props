@@ -1,0 +1,22 @@
+<Project>
+  <!-- Versions match reika-epoch/pins.env; `just check-pins` there verifies them. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <AvaloniaVersion>12.2.1</AvaloniaVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Avalonia" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Skia" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.HarfBuzz" Version="12.2.1" />
+    <!-- Replaces Avalonia.Wayland (and Avalonia.Desktop); built from ReikaDE/Avalonia. -->
+    <PackageVersion Include="ReikaDE.Avalonia.Wayland" Version="12.2.1-reika.4" />
+    <PackageVersion Include="NWayland" Version="0.11.0" />
+    <PackageVersion Include="NWayland.Generator" Version="0.11.0" />
+    <PackageVersion Include="Tmds.DBus.Protocol" Version="0.94.1" />
+    <PackageVersion Include="Tmds.DBus.Generator" Version="0.94.1" />
+    <PackageVersion Include="Tomlyn" Version="2.11.1" />
+    <!-- Tests -->
+    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <PackageVersion Include="Avalonia.Headless" Version="12.2.1" />
+  </ItemGroup>
+</Project>

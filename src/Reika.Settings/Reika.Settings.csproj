@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Reika.Settings</RootNamespace>
+    <AssemblyName>reika-settings</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Tomlyn" />
+    <PackageReference Include="Tmds.DBus.Protocol" />
+    <ProjectReference Include="$(ReikaToolkitDir)/src/Reika.UI/Reika.UI.csproj" />
+    <ProjectReference Include="$(ReikaToolkitDir)/src/Reika.Desktop/Reika.Desktop.csproj" />
+    <ProjectReference Include="$(ReikaToolkitDir)/src/Reika.Localization/Reika.Localization.csproj" />
+    <ProjectReference Include="$(ReikaToolkitDir)/src/Reika.Config/Reika.Config.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reika.Settings.Tests" />
+  </ItemGroup>
+</Project>

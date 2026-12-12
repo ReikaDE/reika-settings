@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 ReikaDE contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds the latest commit on GitHub, or the one that is checked out in
+# REIKA_SRC (what is not committed is left out):
+#
+#   REIKA_SRC=~/ReikaDE/reika-settings makepkg -s
+#
+# The toolkit, the protocols, and the Avalonia fork are built from source at
+# the revisions reika-epoch's pins.env names, as CI builds them. The fork's
+# checkout is large.
+
+pkgname=reika-settings
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc="Reika DE's settings app"
+arch=(x86_64)
+url="https://github.com/ReikaDE/reika-settings"
+# The app is GPL; the toolkit and Avalonia, built into it, are MIT.
+license=(GPL-3.0-or-later MIT)
+# Reika's: the compositor and the shell, whose settings it changes, and the
+# themes and fonts it draws with. The rest: fonts for SkiaSharp; ICU for the
+# languages; cairo and librsvg for SVG icons; Wayland, xkbcommon, gbm
+# (mesa), and drm for the window. The program loads most of them when it
+# runs, so namcap does not see them.
+depends=(reika-comp reika-shell reika-theme reika-fonts
+         glibc fontconfig icu cairo librsvg wayland libxkbcommon mesa libdrm)
+makedepends=(git just dotnet-sdk clang lld)
+checkdepends=(dbus)
+options=(!debug !lto)
+source=("${pkgname}::git+${REIKA_SRC:+file://}${REIKA_SRC:-ssh://git@github.com/ReikaDE/reika-settings.git}"
+        "reika-epoch::git+https://github.com/ReikaDE/reika-epoch.git"
+        "reika-toolkit::git+https://github.com/ReikaDE/reika-toolkit.git"
+        "reika-protocols::git+https://github.com/ReikaDE/reika-protocols.git"
+        "avalonia::git+https://github.com/ReikaDE/Avalonia.git")
+sha256sums=(SKIP SKIP SKIP SKIP SKIP)
+
+pkgver() {
+  cd "${pkgname}"
+  printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+# Everything .NET downloads or writes stays in the build folder.
+_dotnet() {
+  export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_CLI_UI_LANGUAGE=en
+  export DOTNET_CLI_HOME="${srcdir}/dotnet-home" NUGET_PACKAGES="${srcdir}/nuget"
+  export REIKA_FEED="${srcdir}/reika-feed"
+}
+
+prepare() {
+  _dotnet
+  # The pinned revisions.
+  (
+    . reika-epoch/pins.env
+    git -C reika-toolkit checkout --quiet "${TOOLKIT_REV}"
+    git -C reika-protocols checkout --quiet "${PROTOCOLS_REV}"
+    git -C avalonia checkout --quiet "${AVALONIA_FORK_REV}"
+  )
+  just --justfile avalonia/reika/justfile --working-directory avalonia/reika install
+}
+
+build() {
+  _dotnet
+  cd "${pkgname}"
+  just aot
+}
+
+check() {
+  _dotnet
+  cd "${pkgname}"
+  dotnet test -c Release
+}
+
+package() {
+  _dotnet
+  cd "${pkgname}"
+  just destdir="${pkgdir}" prefix=/usr install-built
+  install -Dm644 -t "${pkgdir}/usr/share/licenses/${pkgname}" LICENSES/GPL-3.0-or-later.txt
+  install -Dm644 ../reika-toolkit/LICENSES/MIT.txt "${pkgdir}/usr/share/licenses/${pkgname}/reika-toolkit-MIT.txt"
+  install -Dm644 ../avalonia/licence.md "${pkgdir}/usr/share/licenses/${pkgname}/avalonia-licence.md"
+}
