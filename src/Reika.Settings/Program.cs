@@ -64,7 +64,7 @@ public static class Program
     }
 
     /// <summary>Every page, in the sidebar's order within its group.</summary>
-    internal static IReadOnlyList<SettingsPage> Pages(SettingsContext context) => [new AppearancePage(context), new InputPage(context)];
+    internal static IReadOnlyList<SettingsPage> Pages(SettingsContext context) => [new AppearancePage(context), new DisplaysPage(context), new InputPage(context)];
 }
 
 sealed class App : Application

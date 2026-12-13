@@ -37,6 +37,12 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
         }
     }
 
+    /// <summary>The compositor's displays, connected when the Displays page first opens; null without Wayland.</summary>
+    public Func<IDisplayService?> Displays { get; init; } = DisplayConnection.Connect;
+
+    /// <summary>Shows a dialog over the window, or closes it (null); the window sets it.</summary>
+    public Action<Avalonia.Controls.Control?>? ShowDialog { get; set; }
+
     /// <summary>A change could not be saved (the reason), or null when the last one was.</summary>
     public event EventHandler<string?>? Problem;
 

@@ -23,6 +23,7 @@ from your files, so the built-in values apply again.
 | Page | ID | Settings |
 | --- | --- | --- |
 | Appearance | `appearance` | Theme, wallpaper, icon theme, cursor theme and size, reduce motion |
+| Displays | `displays` | Arrangement, resolution, refresh rate, scale, primary display, adaptive sync, color depth |
 | Input devices | `input` | Keyboard layouts and the key that switches them, key repeat; mouse and touchpad |
 
 Keyboard layouts come from xkb's list (`evdev.xml`). Until the first change,
@@ -31,6 +32,15 @@ file sets no layout; the first change copies the system's keyboard model and
 options into the file. A second layout gets Meta+Space to switch, unless a
 switch key is already set. The compositor's layouts also apply while an
 input method such as fcitx5 is running.
+
+Displays are the exception to the files: the page asks the compositor
+through `wlr-output-management-unstable-v1` and Reika's `reika_displays_v1`,
+which the compositor offers to programs its `[privileged]` list gives the
+`outputs` group. **Apply** starts a 15-second trial and asks "Keep these
+display settings?"; without an answer, even if the app is gone, the
+compositor puts the previous layout back. A kept layout is saved by the
+compositor, for this set of monitors. Settings an `[[outputs]]` rule in
+`config.toml` sets are shown read-only.
 
 ## Running
 

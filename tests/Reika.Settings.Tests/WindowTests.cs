@@ -32,7 +32,14 @@ public sealed class WindowTests
         { "input", "smog", "en-US", "1920x1200" },
         { "input", "night", "ja-JP", "1920x1200" },
         { "input", "smog", "ja-JP", "1920x1200*1.5" },
+        { "displays", "night", "en-US", "1280x800+2560x1440" },
+        { "displays", "smog", "en-US", "1920x1200+1280x800*1.5" },
+        { "displays", "night", "ja-JP", "1920x1200*1.5+2560x1440" },
+        { "displays", "smog", "ja-JP", "1920x1200" },
     };
+
+    /// <summary>The compositor's settings for the tests: the app may arrange displays, as Reika's session allows.</summary>
+    static string Settings => $"[privileged]\n\"{App}\" = [\"outputs\"]\n";
 
     /// <summary>The page, and for a page taller than the window, the window maximized.</summary>
     [Theory]
@@ -44,19 +51,19 @@ public sealed class WindowTests
         var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
         var name = $"{page}-{theme}-{language}-{output.Replace('*', '@')}";
         var shot = shots is null ? "" : $"screenshot {Path.Combine(shots, $"{name}.png")}";
-        var maximized = shots is null || page != "input" ? "" : $"""
+        var maximized = shots is null || page is not ("input" or "displays") ? "" : $"""
             button 0 maximize
             wait 1500
             screenshot {Path.Combine(shots, $"{name}-maximized.png")}
-            {(output == "1920x1200" ? $"click 540 159\nwait 1000\nscreenshot {Path.Combine(shots, $"{name}-picker.png")}" : "")}
+            {(page == "input" && output == "1920x1200" ? $"click 540 159\nwait 1000\nscreenshot {Path.Combine(shots, $"{name}-picker.png")}" : "")}
             """;
-        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
+        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: output.Split('+'), script: $"""
             wait-windows 1 30000
             wait 2500
             {shot}
             {maximized}
             wait 60000
-            """);
+            """, settings: Settings);
         var (app, output_) = Start(comp, ["--session-bus", "none", "--page", page, "--theme", theme, "--language", language]);
         try
         {
@@ -65,7 +72,9 @@ public sealed class WindowTests
             Assert.False(app.HasExited, string.Join('\n', output_));
             lock (output_)
                 Assert.DoesNotContain(output_, l => l.StartsWith("stderr: ", StringComparison.Ordinal) || l.StartsWith("mistake: ", StringComparison.Ordinal)
-                    || l.StartsWith("xkb: ", StringComparison.Ordinal));
+                    || l.StartsWith("xkb: ", StringComparison.Ordinal) || l.StartsWith("displays: the compositor does not", StringComparison.Ordinal));
+            if (page == "displays")
+                await WaitFor(output_, app, l => l == "displays: ready");
         }
         finally
         {
@@ -105,6 +114,106 @@ public sealed class WindowTests
         {
             Stop(app);
         }
+    }
+
+    /// <summary>
+    /// Displays at 1920x1080 and 2560x1440: the app, maximized, sets the
+    /// first to 150 % and applies it. The compositor keeps it when Enter
+    /// chooses "Keep changes" (the focused answer), and puts 100 % back when
+    /// the trial is left alone for 15 seconds, when the app is killed
+    /// during it. <c>wlr-randr</c> reads the result, and still changes the
+    /// layout afterward. (reika-comp's own tests end a trial by changing
+    /// the monitors.)
+    /// </summary>
+    [Theory]
+    [InlineData("keep")]
+    [InlineData("expire")]
+    [InlineData("kill")]
+    public async Task ATrialIsKeptOrComesBack(string how)
+    {
+        var program = HeadlessCompositor.Program;
+        Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
+        Assert.SkipWhen(!File.Exists(WlrRandr), "No wlr-randr.");
+        var then = how == "keep" ? "key return" : "";
+        // Maximized at 1920x1080 in English: 150 % of the first display, then Apply.
+        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: ["1920x1080", "2560x1440"], script: $"""
+            wait-windows 1 30000
+            wait 2500
+            button 0 maximize
+            wait 1500
+            click 536 604
+            wait 800
+            click 1852 1052
+            wait 3000
+            {then}
+            wait 90000
+            """, settings: Settings);
+        var (app, output) = Start(comp, ["--session-bus", "none", "--page", "displays", "--language", "en-US"]);
+        try
+        {
+            await WaitFor(output, app, l => l == "dialog KeepDialog");
+            lock (output)
+                Assert.Contains(output, l => l.StartsWith("displays: apply HEADLESS-1 1920x1080@60 1.5x at 0,0", StringComparison.Ordinal));
+            Assert.Equal(1.5, await Scale(comp, "HEADLESS-1"));
+            var started = Stopwatch.StartNew();
+            switch (how)
+            {
+                case "keep":
+                    await WaitFor(output, app, l => l == "displays: trial kept");
+                    await WaitFor(output, app, l => l == "dialog closed");
+                    break;
+                case "expire":
+                    await WaitFor(output, app, l => l == "displays: trial expired");
+                    Assert.InRange(started.Elapsed.TotalSeconds, 9, 16);
+                    break;
+                case "kill":
+                    app.Kill();
+                    app.WaitForExit();
+                    break;
+            }
+            var wanted = how == "keep" ? 1.5 : 1.0;
+            while (await Scale(comp, "HEADLESS-1") != wanted)
+            {
+                Assert.True(started.Elapsed < TimeSpan.FromSeconds(30), $"HEADLESS-1 is not at {wanted}x.");
+                await Task.Delay(500, TestContext.Current.CancellationToken);
+            }
+            if (how == "kill")
+                Assert.InRange(started.Elapsed.TotalSeconds, 9, 20);
+            if (how == "expire")
+            {
+                // Other programs arrange displays as before.
+                Assert.Equal(0, await Run(comp, WlrRandr, "--output", "HEADLESS-2", "--scale", "2"));
+                Assert.Equal(2.0, await Scale(comp, "HEADLESS-2"));
+            }
+        }
+        finally
+        {
+            Stop(app);
+        }
+    }
+
+    const string WlrRandr = "/usr/bin/wlr-randr";
+
+    /// <summary>A display's scale, as wlr-randr reads it.</summary>
+    static async Task<double> Scale(HeadlessCompositor comp, string name)
+    {
+        var (code, text) = await RunText(comp, WlrRandr);
+        Assert.Equal(0, code);
+        var block = text.Split('\n').SkipWhile(l => !l.StartsWith(name + " ", StringComparison.Ordinal)).Skip(1)
+            .TakeWhile(l => l.StartsWith(' '));
+        var line = block.First(l => l.Trim().StartsWith("Scale:", StringComparison.Ordinal));
+        return double.Parse(line.Trim()["Scale:".Length..], System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    static async Task<int> Run(HeadlessCompositor comp, string program, params string[] args) => (await RunText(comp, program, args)).Code;
+
+    static async Task<(int Code, string Text)> RunText(HeadlessCompositor comp, string program, params string[] args)
+    {
+        using var process = comp.Start(program, args);
+        var text = process.StandardOutput.ReadToEndAsync();
+        var errors = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        return (process.ExitCode, await text + await errors);
     }
 
     [Fact]

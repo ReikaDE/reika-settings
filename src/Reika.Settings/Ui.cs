@@ -57,10 +57,12 @@ static class Ui
     }
 
     /// <summary>A section: a heading with a line under it, then its fields.</summary>
-    public static StackPanel Section(Func<string> heading, params Control[] fields)
+    public static StackPanel Section(Func<string> heading, params Control[] fields) => Section(Text(heading, "heading"), fields);
+
+    /// <summary>A section whose heading the page sets (a display's name).</summary>
+    public static StackPanel Section(TextBlock title, params Control[] fields)
     {
         var section = new StackPanel { Spacing = 14, Margin = new Thickness(0, 0, 0, 28) };
-        var title = Text(heading, "heading");
         section.Children.Add(new StackPanel
         {
             Spacing = 8,

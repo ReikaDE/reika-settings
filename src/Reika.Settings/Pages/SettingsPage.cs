@@ -20,6 +20,9 @@ enum PageApply
 {
     /// <summary>At once; the footer offers Defaults.</summary>
     RightAway,
+
+    /// <summary>On the page's own Apply, in its own footer (Displays).</summary>
+    OnApply,
 }
 
 /// <summary>A setting's name, for search, and the control it is about.</summary>
@@ -51,6 +54,9 @@ abstract class SettingsPage
     public abstract string Title { get; }
 
     public virtual PageApply Apply => PageApply.RightAway;
+
+    /// <summary>The footer of a page that does not apply right away.</summary>
+    public virtual Control? Footer => null;
 
     /// <summary>The files the page writes.</summary>
     public abstract IReadOnlyList<SettingsSource> Sources { get; }

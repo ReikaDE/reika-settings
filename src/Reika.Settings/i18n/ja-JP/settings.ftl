@@ -17,6 +17,7 @@ group-connections = 接続
 group-system = システム
 
 page-appearance = 外観
+page-displays = ディスプレイ
 page-input = 入力デバイス
 
 settings-on = オン

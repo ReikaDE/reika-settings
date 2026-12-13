@@ -32,6 +32,7 @@ sealed class SettingsWindow : Window
     readonly TextBlock _problem;
     readonly TextBlock _pageTitle;
     readonly Border _footer;
+    readonly Panel _dialog;
     readonly List<Button> _results = [];
     SettingsPage _page;
 
@@ -109,7 +110,11 @@ sealed class SettingsWindow : Window
         root.Children.Add(side);
         root.Children.Add(new PixelLine { Orientation = Orientation.Vertical }.Res(PixelLine.BrushProperty, "Reika.Brush.Line").Docked(Dock.Left));
         root.Children.Add(main);
-        Content = root;
+        // A dialog covers the window: a scrim, and the card in the middle.
+        _dialog = new Panel { Name = "Dialog", IsVisible = false };
+        _dialog.Res(Panel.BackgroundProperty, "Reika.Brush.Scrim");
+        Content = new Panel { Children = { root, _dialog } };
+        _context.ShowDialog = ShowDialog;
 
         _context.Problem += (_, problem) =>
         {
@@ -267,8 +272,29 @@ sealed class SettingsWindow : Window
         }
     }
 
+    void ShowDialog(Control? dialog)
+    {
+        _dialog.Children.Clear();
+        if (dialog is not null)
+        {
+            dialog.HorizontalAlignment = HorizontalAlignment.Center;
+            dialog.VerticalAlignment = VerticalAlignment.Center;
+            _dialog.Children.Add(dialog);
+        }
+        _dialog.IsVisible = dialog is not null;
+        Log.Write(dialog is null ? "dialog closed" : $"dialog {dialog.Name}");
+    }
+
     void ShowFooter()
     {
+        if (_page.Footer is { } own)
+        {
+            if (own.Parent is Border parent && parent != _footer)
+                parent.Child = null;
+            _footer.Child = own;
+            _footer.IsVisible = true;
+            return;
+        }
         var defaults = new Button { Name = "Defaults" };
         defaults.Bind(ContentProperty, L.Observe(() => Strings.SettingsDefaults));
         defaults.IsEnabled = _page.Sources.All(s => s.Writable);

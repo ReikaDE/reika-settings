@@ -40,13 +40,15 @@ public sealed class AppTests : IDisposable
 
     static Task Run(Action action) => Session.Value.Dispatch(action, TestContext.Current.CancellationToken);
 
-    SettingsContext Context(KeyboardSetting? system = null)
+    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null)
     {
         var xdg = new XdgEnvironment { DataHome = Path.Combine(_folder.Root, "data"), DataDirs = [], Home = _folder.Root };
         return new SettingsContext(_folder.Comp(), _folder.Shell(), xdg)
         {
             Xkb = new(KeyboardTests.SampleCatalog()),
             KeyboardFallback = () => system ?? new KeyboardSetting("us", "", "", ""),
+            // Never the session's compositor: a page test that needs displays gives its own.
+            Displays = () => displays,
         };
     }
 
@@ -271,4 +273,161 @@ public sealed class AppTests : IDisposable
         Assert.False(Named<ToggleSwitch>(view, "MouseNatural").IsChecked);
         Assert.Equal(1, Named<Segmented>(view, "DesktopSwipe").SelectedIndex);
     });
+    static void Settle() => Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+    /// <summary>A dialog's answer, by name.</summary>
+    static Button Action(Control dialog, string name) =>
+        ((Panel)((DialogCard)dialog).Actions!).Children.OfType<Button>().First(b => b.Name == name);
+
+    [Fact]
+    public Task TheDisplaysPageAppliesATrialAndKeepsIt() => Run(() =>
+    {
+        var displays = new StandInDisplays(DisplayLayoutTests.TwoMonitors());
+        using var context = Context(displays: displays);
+        Control? dialog = null;
+        context.ShowDialog = d => dialog = d;
+        var page = new DisplaysPage(context);
+        var view = page.View;
+        var footer = page.Footer!;
+        Assert.Equal("DP-1 · Ono 27Q · 27″", Named<TextBlock>(view, "DisplayHeading").Text);
+        Assert.True(Named<TextBlock>(view, "IsPrimary").IsVisible);
+        Assert.False(Named<ToggleSwitch>(view, "DisplayEnabled").IsEnabled);
+        Assert.False(Named<Button>(footer, "Apply").IsEnabled);
+
+        // 150 %: the other screen follows the edge, and Apply asks for both.
+        Named<Segmented>(view, "DisplayScale").SelectedIndex = 2;
+        Assert.Equal(1.5, page.Draft[0].Scale);
+        Assert.Equal(1707, page.Draft[1].X);
+        Assert.True(Named<Button>(footer, "Apply").IsEnabled);
+        Assert.Equal("Not applied yet.", Named<TextBlock>(footer, "DisplaysNote").Text);
+        Click(Named<Button>(footer, "Apply"));
+        Assert.Single(displays.Asked);
+        Assert.Equal(page.Draft, displays.Asked[0]);
+        Assert.False(Named<Button>(footer, "Apply").IsEnabled);
+
+        displays.Answer(ApplyOutcome.Trial);
+        Settle();
+        Assert.NotNull(dialog);
+        Assert.Contains("15 s", Text(dialog), StringComparison.Ordinal);
+        displays.Use(displays.Asked[0]);
+        Click(Action(dialog, "Keep"));
+        Assert.Equal(["keep"], displays.Answers);
+        displays.End(TrialOutcome.Kept);
+        Settle();
+        Assert.Null(dialog);
+        Assert.Equal(1.5, page.Draft[0].Scale);
+        Assert.False(Named<Button>(footer, "Apply").IsEnabled);
+        Assert.Equal("Changes take effect when you apply them.", Named<TextBlock>(footer, "DisplaysNote").Text);
+    });
+
+    [Fact]
+    public Task ATrialLeftAloneShowsTheLayoutFromBefore() => Run(() =>
+    {
+        var displays = new StandInDisplays(DisplayLayoutTests.TwoMonitors());
+        using var context = Context(displays: displays);
+        Control? dialog = null;
+        context.ShowDialog = d => dialog = d;
+        var page = new DisplaysPage(context);
+        var view = page.View;
+        var footer = page.Footer!;
+
+        // The second screen: primary, 10 bits.
+        var arrangement = Named<DisplayArrangement>(view, "Arrangement");
+        arrangement.Selected = "HDMI-A-1";
+        Assert.Equal("HDMI-A-1 · Hosaka 24F · 24″", Named<TextBlock>(view, "DisplayHeading").Text);
+        Assert.False(((Control)Named<Segmented>(view, "DisplayVrr").Parent!.Parent!).IsVisible, "no adaptive sync");
+        Click(Named<Button>(view, "MakePrimary"));
+        Named<Segmented>(view, "DisplayBitDepth").SelectedIndex = 1;
+        Assert.Equal((false, true, 10), (page.Draft[0].Primary, page.Draft[1].Primary, page.Draft[1].BitDepth));
+        // The primary screen can now be turned off.
+        arrangement.Selected = "DP-1";
+        Assert.True(Named<ToggleSwitch>(view, "DisplayEnabled").IsEnabled);
+
+        Click(Named<Button>(footer, "Apply"));
+        displays.Answer(ApplyOutcome.Trial);
+        Settle();
+        Assert.NotNull(dialog);
+        displays.End(TrialOutcome.Expired);
+        Settle();
+        Assert.Null(dialog);
+        Assert.True(DisplayLayout.Same(DisplayLayoutTests.TwoMonitors(), page.Draft));
+        Assert.Equal("The display settings from before are back.", Named<TextBlock>(footer, "DisplaysNote").Text);
+
+        // A refused layout keeps the draft, and says so.
+        Named<Segmented>(view, "DisplayScale").SelectedIndex = 0;
+        Click(Named<Button>(footer, "Apply"));
+        displays.Answer(ApplyOutcome.Failed);
+        Settle();
+        Assert.Null(dialog);
+        Assert.Equal(1, page.Draft[0].Scale);
+        Assert.Equal("These settings did not work, so nothing changed.", Named<TextBlock>(footer, "DisplaysNote").Text);
+        Click(Named<Button>(footer, "Reset"));
+        Assert.Equal(1.25, page.Draft[0].Scale);
+    });
+
+    [Fact]
+    public Task SettingsTheFileFixesAreReadOnly() => Run(() =>
+    {
+        var monitors = DisplayLayoutTests.TwoMonitors()
+            .Select(d => d with { Fixed = DisplaySetting.Scale | DisplaySetting.Primary | DisplaySetting.BitDepth }).ToList();
+        var displays = new StandInDisplays(monitors);
+        using var context = Context(displays: displays);
+        var view = new DisplaysPage(context).View;
+        Assert.False(Named<Segmented>(view, "DisplayScale").IsEnabled);
+        Assert.False(Named<Segmented>(view, "DisplayBitDepth").IsEnabled);
+        Assert.True(Named<Segmented>(view, "DisplayVrr").IsEnabled);
+        Assert.True(Named<ComboBox>(view, "DisplayResolution").IsEnabled);
+        Assert.True(Named<TextBlock>(view, "DisplayFixed").IsVisible);
+        Named<DisplayArrangement>(view, "Arrangement").Selected = "HDMI-A-1";
+        Assert.False(Named<Button>(view, "MakePrimary").IsEnabled);
+    });
+
+    [Fact]
+    public Task WithoutTheCompositorsPermissionThePageSaysSo() => Run(() =>
+    {
+        using var context = Context();
+        var view = new DisplaysPage(context).View;
+        var status = Named<TextBlock>(view, "DisplaysStatus");
+        Assert.True(status.IsVisible);
+        Assert.Contains("does not let Settings arrange displays", status.Text, StringComparison.Ordinal);
+    });
+}
+
+
+/// <summary>A stand-in for the compositor's displays: it records what the page asks.</summary>
+sealed class StandInDisplays(IReadOnlyList<Display> current) : IDisplayService
+{
+    public event Action<IReadOnlyList<Display>>? Changed;
+    public event Action<ApplyOutcome>? Applied;
+    public event Action<TrialOutcome>? TrialEnded;
+
+    public bool Available => true;
+    public IReadOnlyList<Display> Current { get; private set; } = current;
+    public List<IReadOnlyList<Display>> Asked { get; } = [];
+    public List<string> Answers { get; } = [];
+
+    public void Apply(IReadOnlyList<Display> layout, int seconds)
+    {
+        Assert.Equal(DisplaysPage.TrialSeconds, seconds);
+        Asked.Add(layout);
+    }
+
+    public void Keep() => Answers.Add("keep");
+
+    public void Revert() => Answers.Add("revert");
+
+    /// <summary>The compositor uses a layout.</summary>
+    public void Use(IReadOnlyList<Display> layout)
+    {
+        Current = layout;
+        Changed?.Invoke(layout);
+    }
+
+    public void Answer(ApplyOutcome outcome) => Applied?.Invoke(outcome);
+
+    public void End(TrialOutcome outcome) => TrialEnded?.Invoke(outcome);
+
+    public void Dispose()
+    {
+    }
 }

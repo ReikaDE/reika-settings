@@ -12,6 +12,8 @@
     <ProjectReference Include="$(ReikaToolkitDir)/src/Reika.Desktop/Reika.Desktop.csproj" />
     <ProjectReference Include="$(ReikaToolkitDir)/src/Reika.Localization/Reika.Localization.csproj" />
     <ProjectReference Include="$(ReikaToolkitDir)/src/Reika.Config/Reika.Config.csproj" />
+    <!-- Its own Wayland connections: output management for Displays. -->
+    <ProjectReference Include="$(ReikaToolkitDir)/src/Reika.Shell.Surfaces/Reika.Shell.Surfaces.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Reika.Settings.Tests" />

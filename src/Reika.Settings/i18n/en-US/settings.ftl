@@ -27,6 +27,7 @@ group-system = System
 
 # Page names.
 page-appearance = Appearance
+page-displays = Displays
 page-input = Input devices
 
 # A switch whose field label already names the setting.
