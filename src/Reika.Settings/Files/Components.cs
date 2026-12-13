@@ -24,7 +24,9 @@ static class Components
         size = 0
 
         [windows]
+        gaps = 8
         animations = true
+        tearing = true
 
         [keyboard]
         layout = ""
@@ -52,17 +54,33 @@ static class Components
 
         [gestures]
         desktop-swipe = 4
+
+        [desktops]
+        count = 4
+        names = []
         """;
 
     /// <summary>The shell's keys that the pages show (<c>reika-shell/src/Reika.Shell/Resources/shell.toml</c>).</summary>
     public const string ShellDefaults = """
         version = 1
 
+        [panel]
+        edge = "bottom"
+        thickness = 44
+        other-screens = "tasks"
+        primary-tasks = "all"
+        grouping = "when-full"
+        labels = true
+        auto-hide = false
+
         [desktop]
         wallpaper = ""
 
         [icons]
         theme = "breeze"
+
+        [titlebar]
+        buttons = "minimize,maximize,close"
         """;
 
     /// <summary>The compositor's settings, <c>comp/config.toml</c>.</summary>

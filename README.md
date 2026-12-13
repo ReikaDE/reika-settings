@@ -23,6 +23,8 @@ from your files, so the built-in values apply again.
 | Page | ID | Settings |
 | --- | --- | --- |
 | Appearance | `appearance` | Theme, wallpaper, icon theme, cursor theme and size, reduce motion |
+| Panel & taskbar | `panel` | Position, thickness, auto-hide, other screens' panels; grouping, labels, which windows the panel lists |
+| Window behavior | `windows` | Title bar buttons of GTK, Chromium, and Electron programs; gaps; desktops and their names; tearing |
 | Displays | `displays` | Arrangement, resolution, refresh rate, scale, primary display, adaptive sync, color depth |
 | Input devices | `input` | Keyboard layouts and the key that switches them, key repeat; mouse and touchpad |
 
@@ -32,6 +34,12 @@ file sets no layout; the first change copies the system's keyboard model and
 options into the file. A second layout gets Meta+Space to switch, unless a
 switch key is already set. The compositor's layouts also apply while an
 input method such as fcitx5 is running.
+
+Panel & taskbar previews: each change is written at once, so the shell shows
+it, and `shell.toml` as it was is kept in `~/.local/state/reika/settings/`.
+**Apply** keeps the changes; **Reset**, **Discard** (asked when you leave the
+page), closing the app, and the next start after a crash put the panel back
+as it was, and leave the file's other keys as they are.
 
 Displays are the exception to the files: the page asks the compositor
 through `wlr-output-management-unstable-v1` and Reika's `reika_displays_v1`,

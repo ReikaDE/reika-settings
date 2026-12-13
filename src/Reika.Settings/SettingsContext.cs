@@ -40,6 +40,15 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
     /// <summary>The compositor's displays, connected when the Displays page first opens; null without Wayland.</summary>
     public Func<IDisplayService?> Displays { get; init; } = DisplayConnection.Connect;
 
+    /// <summary>The app's state folder: <c>$XDG_STATE_HOME/reika/settings</c>, where a preview keeps the original.</summary>
+    public string StateFolder { get; init; } = Path.Combine(
+        Environment.GetEnvironmentVariable("XDG_STATE_HOME") is { Length: > 0 } state ? state
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "state"),
+        "reika", "settings");
+
+    /// <summary>Opens another page by its ID; the window sets it.</summary>
+    public Action<string>? OpenPage { get; set; }
+
     /// <summary>Shows a dialog over the window, or closes it (null); the window sets it.</summary>
     public Action<Avalonia.Controls.Control?>? ShowDialog { get; set; }
 

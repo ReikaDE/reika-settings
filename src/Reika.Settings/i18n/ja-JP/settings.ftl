@@ -18,6 +18,8 @@ group-system = システム
 
 page-appearance = 外観
 page-displays = ディスプレイ
+page-panel = パネルとタスクバー
+page-windows = ウィンドウの動作
 page-input = 入力デバイス
 
 settings-on = オン

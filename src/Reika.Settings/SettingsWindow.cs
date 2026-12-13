@@ -25,6 +25,7 @@ sealed class SettingsWindow : Window
     readonly SettingsContext _context;
     readonly IReadOnlyList<SettingsPage> _pages;
     readonly Dictionary<SettingsPage, Button> _rows = [];
+    readonly Dictionary<SettingsPage, Control> _marks = [];
     readonly TextBox _search;
     readonly ContentControl _body = new();
     readonly ScrollViewer _scroll;
@@ -83,6 +84,17 @@ sealed class SettingsWindow : Window
                 row.Name = "Page-" + page.Id;
                 row.Click += (_, _) => Open(page);
                 _rows[page] = row;
+                // The guide's 6 px amber square: changes only previewed.
+                var mark = new Border { Name = "Previewing-" + page.Id, Width = 6, Height = 6, IsVisible = page.Previewing, VerticalAlignment = VerticalAlignment.Center };
+                mark.Res(Border.BackgroundProperty, "Reika.Brush.Amber");
+                ((DockPanel)row.Content!).Children.Insert(0, mark.Docked(Dock.Right));
+                _marks[page] = mark;
+                page.StateChanged += (_, _) =>
+                {
+                    mark.IsVisible = page.Previewing;
+                    if (page == _page && string.IsNullOrEmpty(_search.Text))
+                        ShowFooter();
+                };
                 sidebar.Children.Add(row);
             }
         }
@@ -115,6 +127,7 @@ sealed class SettingsWindow : Window
         _dialog.Res(Panel.BackgroundProperty, "Reika.Brush.Scrim");
         Content = new Panel { Children = { root, _dialog } };
         _context.ShowDialog = ShowDialog;
+        _context.OpenPage = Open;
 
         _context.Problem += (_, problem) =>
         {
@@ -135,7 +148,11 @@ sealed class SettingsWindow : Window
             source.Watch();
         }
         L.LanguageChanged += (_, _) => Dispatcher.UIThread.Post(ShowBody);
-        Closing += (_, _) => _page.Flush();
+        Closing += (_, _) =>
+        {
+            foreach (var page in _pages)
+                page.Closing();
+        };
         ShowBody();
     }
 
@@ -153,6 +170,8 @@ sealed class SettingsWindow : Window
 
     void Open(SettingsPage page, Control? target = null)
     {
+        if (page != _page && !_page.TryLeave(() => Open(page, target)))
+            return;
         _page.Flush();
         _page = page;
         _search.Text = "";
@@ -232,7 +251,7 @@ sealed class SettingsWindow : Window
             text.Children.Add(main);
         var row = new Button
         {
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { new Icon { Glyph = glyph, Size = 16 }, text } },
+            Content = new DockPanel { Children = { new Icon { Glyph = glyph, Size = 16, Margin = new Thickness(0, 0, 10, 0) }.Docked(Dock.Left), text } },
         };
         row.Res(ThemeProperty, "Reika.Settings.Row");
         return row;

@@ -36,6 +36,10 @@ public sealed class WindowTests
         { "displays", "smog", "en-US", "1920x1200+1280x800*1.5" },
         { "displays", "night", "ja-JP", "1920x1200*1.5+2560x1440" },
         { "displays", "smog", "ja-JP", "1920x1200" },
+        { "panel", "night", "en-US", "1280x800" },
+        { "panel", "smog", "ja-JP", "1920x1200*1.5" },
+        { "windows", "smog", "en-US", "1280x800" },
+        { "windows", "night", "ja-JP", "1920x1200*1.5" },
     };
 
     /// <summary>The compositor's settings for the tests: the app may arrange displays, as Reika's session allows.</summary>
@@ -51,7 +55,7 @@ public sealed class WindowTests
         var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
         var name = $"{page}-{theme}-{language}-{output.Replace('*', '@')}";
         var shot = shots is null ? "" : $"screenshot {Path.Combine(shots, $"{name}.png")}";
-        var maximized = shots is null || page is not ("input" or "displays") ? "" : $"""
+        var maximized = shots is null || page is not ("input" or "displays" or "panel" or "windows") ? "" : $"""
             button 0 maximize
             wait 1500
             screenshot {Path.Combine(shots, $"{name}-maximized.png")}
@@ -192,6 +196,106 @@ public sealed class WindowTests
         }
     }
 
+    /// <summary>The shell: <c>REIKA_SHELL</c>, or the Release build in the <c>reika-shell</c> checkout beside this one.</summary>
+    static string? ShellProgram
+    {
+        get
+        {
+            var siblings = typeof(WindowTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "Siblings").Value!;
+            var path = Environment.GetEnvironmentVariable("REIKA_SHELL") is { Length: > 0 } shell ? shell
+                : Path.Combine(siblings, "reika-shell", "src", "Reika.Shell", "bin", "Release", "net10.0", "reika-shell");
+            return File.Exists(path) ? Path.GetFullPath(path) : null;
+        }
+    }
+
+    /// <summary>
+    /// The real shell shows the panel's preview: Top is shown, then
+    /// discarded when the page is left; Right is applied. Then Left is
+    /// previewed and the app killed: its next start puts Right back.
+    /// Screenshots of each step with <c>REIKA_SHOTS</c>.
+    /// </summary>
+    [Fact]
+    public async Task ThePanelIsPreviewedDiscardedAndApplied()
+    {
+        var program = HeadlessCompositor.Program;
+        Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
+        var shellProgram = ShellProgram;
+        Assert.SkipWhen(shellProgram is null, "No reika-shell: set REIKA_SHELL, or build the reika-shell checkout beside this one.");
+        var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
+        string Shot(string name) => shots is null ? "" : $"screenshot {Path.Combine(shots, $"panel-preview-{name}.png")}";
+        // The window at 1280x800, in English: Top, Appearance's row, the dialog's Discard,
+        // the page's row, Right, Apply, Left.
+        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: ["1280x800"], script: $"""
+            wait-windows 1 30000
+            wait 3000
+            click 613 222
+            wait 2000
+            {Shot("top")}
+            wait 500
+            click 269 192
+            wait 1500
+            {Shot("dialog")}
+            wait 500
+            click 706 439
+            wait 2000
+            {Shot("discarded")}
+            wait 500
+            click 280 226
+            wait 1000
+            click 775 222
+            wait 1500
+            click 1023 666
+            wait 2000
+            {Shot("applied")}
+            wait 500
+            click 725 222
+            wait 120000
+            """, settings: $"[privileged]\n\"{shellProgram}\" = [\"windows\"]\n");
+        var root = (string)typeof(HeadlessCompositor).GetField("_root", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(comp)!;
+        var file = Path.Combine(root, "config", "reika", "shell", "shell.toml");
+        var copy = Path.Combine(root, "state", "reika", "settings", "shell-shell.toml");
+        // The test machine's own Desktop folder stays out of the screenshots.
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "version = 1\n[desktop]\nicons = false\n");
+
+        var (shell, shellOutput) = Start(comp, shellProgram!, ["--no-tray", "--no-notifications", "--no-polkit", "--no-power-key", "--no-audio",
+            "--no-theme-export", "--language", "en-US"]);
+        (Process Process, List<string> Output)? app = null;
+        try
+        {
+            await WaitFor(shellOutput, shell, l => l.StartsWith("shell: window list", StringComparison.Ordinal));
+            app = Start(comp, App, ["--session-bus", "none", "--page", "panel", "--language", "en-US"]);
+            var (process, output) = app.Value;
+            await WaitFor(output, process, l => l == "page panel: preview edge top");
+            Assert.True(File.Exists(copy));
+            await WaitFor(shellOutput, shell, l => l == "settings: changed");
+            await WaitFor(output, process, l => l == "dialog LeaveDialog");
+            await WaitFor(output, process, l => l == "page panel: discarded");
+            await WaitFor(output, process, l => l == "page appearance");
+            Assert.Equal("version = 1\n[desktop]\nicons = false\n\n[panel]\n", File.ReadAllText(file));
+            await WaitFor(output, process, l => l == "page panel: applied");
+            Assert.Contains("edge = \"right\"", File.ReadAllText(file), StringComparison.Ordinal);
+            Assert.False(File.Exists(copy));
+            lock (shellOutput)
+                Assert.True(shellOutput.Count(l => l == "settings: changed") >= 3, string.Join('\n', shellOutput));
+
+            // Left, then the app is gone: its next start puts Right back.
+            await WaitFor(output, process, l => l == "page panel: preview edge left");
+            Stop(process);
+            Assert.True(File.Exists(copy));
+            app = Start(comp, App, ["--session-bus", "none", "--page", "panel", "--language", "en-US"]);
+            await WaitFor(app.Value.Output, app.Value.Process, l => l == "page panel: put back a preview left by an earlier run");
+            Assert.Contains("edge = \"right\"", File.ReadAllText(file), StringComparison.Ordinal);
+            Assert.False(File.Exists(copy));
+        }
+        finally
+        {
+            if (app is { } running)
+                Stop(running.Process);
+            Stop(shell);
+        }
+    }
+
     const string WlrRandr = "/usr/bin/wlr-randr";
 
     /// <summary>A display's scale, as wlr-randr reads it.</summary>
@@ -249,10 +353,12 @@ public sealed class WindowTests
         }
     }
 
-    static (Process Process, List<string> Output) Start(HeadlessCompositor comp, string[] args)
+    static (Process Process, List<string> Output) Start(HeadlessCompositor comp, string[] args) => Start(comp, App, args);
+
+    static (Process Process, List<string> Output) Start(HeadlessCompositor comp, string program, string[] args)
     {
         var output = new List<string>();
-        var process = comp.Start(App, args);
+        var process = comp.Start(program, args);
         process.OutputDataReceived += (_, e) =>
         {
             if (e.Data is { } line)
@@ -272,6 +378,15 @@ public sealed class WindowTests
 
     static void Stop(Process process)
     {
+        try
+        {
+            _ = process.HasExited;
+        }
+        catch (InvalidOperationException)
+        {
+            // Stopped already.
+            return;
+        }
         if (!process.HasExited)
             process.Kill();
         process.WaitForExit();

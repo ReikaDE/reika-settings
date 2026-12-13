@@ -132,6 +132,19 @@ sealed class SettingsSource : IDisposable
         }));
     }
 
+    /// <summary>Sets keys (a value) and removes keys (null) in one write.</summary>
+    /// <inheritdoc cref="Set"/>
+    public void Edit(IEnumerable<(string Table, string Key, string? Value)> edits)
+    {
+        var all = edits.ToList();
+        Write(path => ConfigEditor.Edit(path, text =>
+        {
+            foreach (var (table, key, value) in all)
+                text = value is null ? ConfigEditor.Without(text, table, key, path) : ConfigEditor.With(text, table, key, value, path);
+            return text;
+        }));
+    }
+
     void Write(Action<string> write)
     {
         if (UserPath is not { } path)

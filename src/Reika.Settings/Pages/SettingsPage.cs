@@ -23,6 +23,9 @@ enum PageApply
 
     /// <summary>On the page's own Apply, in its own footer (Displays).</summary>
     OnApply,
+
+    /// <summary>Shown at once, kept on Apply, put back otherwise (Panel &amp; taskbar).</summary>
+    Preview,
 }
 
 /// <summary>A setting's name, for search, and the control it is about.</summary>
@@ -95,6 +98,23 @@ abstract class SettingsPage
     public virtual void Flush()
     {
     }
+
+    /// <summary>Whether the page shows changes that are not kept yet (the sidebar marks it).</summary>
+    public virtual bool Previewing => false;
+
+    /// <summary>
+    /// Whether the page can be left now. A page that cannot asks first, and
+    /// calls <paramref name="leave"/> once it may be left.
+    /// </summary>
+    public virtual bool TryLeave(Action leave) => true;
+
+    /// <summary>The window closes: put back what is not kept.</summary>
+    public virtual void Closing() => Flush();
+
+    /// <summary>The page's state changed: what <see cref="Previewing"/> says, or its footer.</summary>
+    public event EventHandler? StateChanged;
+
+    protected void OnStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
 
     /// <summary>Registers a setting for search.</summary>
     protected T Setting<T>(Func<string> name, T target) where T : Control

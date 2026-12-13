@@ -49,6 +49,7 @@ public sealed class AppTests : IDisposable
             KeyboardFallback = () => system ?? new KeyboardSetting("us", "", "", ""),
             // Never the session's compositor: a page test that needs displays gives its own.
             Displays = () => displays,
+            StateFolder = Path.Combine(_folder.Root, "state", "reika", "settings"),
         };
     }
 
@@ -390,6 +391,165 @@ public sealed class AppTests : IDisposable
         var status = Named<TextBlock>(view, "DisplaysStatus");
         Assert.True(status.IsVisible);
         Assert.Contains("does not let Settings arrange displays", status.Text, StringComparison.Ordinal);
+    });
+
+    string PreviewCopy => Path.Combine(_folder.Root, "state", "reika", "settings", "shell-shell.toml");
+
+    [Fact]
+    public Task TheWindowBehaviorPageWritesAndResets() => Run(() =>
+    {
+        using var context = Context();
+        var page = new WindowsPage(context);
+        var view = page.View;
+
+        // Title buttons go to the shell, the rest to the compositor.
+        var buttons = Named<ComboBox>(view, "TitleButtons");
+        Assert.Equal("minimize,maximize,close", ((ComboBoxItem)buttons.SelectedItem!).Tag);
+        buttons.SelectedIndex = 3;
+        Assert.Contains("[titlebar]\nbuttons = \"close\"", ShellFile, StringComparison.Ordinal);
+
+        var gaps = Named<ToggleSwitch>(view, "Gaps");
+        Assert.Equal("Leave 8 px between snapped windows", gaps.Content);
+        gaps.IsChecked = false;
+        Assert.Contains("[windows]\ngaps = 0", CompFile, StringComparison.Ordinal);
+        Named<ToggleSwitch>(view, "Tearing").IsChecked = false;
+        Assert.Contains("tearing = false", CompFile, StringComparison.Ordinal);
+
+        // Names, then fewer desktops: names past the count go, as empty ones at the end.
+        var count = Named<Segmented>(view, "DesktopCount");
+        Assert.Equal(3, count.SelectedIndex);
+        Assert.Equal(4, Named<StackPanel>(view, "DesktopNames").Children.Count);
+        Named<TextBox>(view, "DesktopName1").Text = "Ops";
+        var third = Named<TextBox>(view, "DesktopName3");
+        third.Text = " Media ";
+        third.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Assert.Contains("[desktops]\ncount = 4\nnames = [\"Ops\", \"\", \"Media\"]", CompFile, StringComparison.Ordinal);
+        count.SelectedIndex = 1;
+        Assert.Contains("count = 2\nnames = [\"Ops\"]", CompFile, StringComparison.Ordinal);
+        Assert.Equal(2, Named<StackPanel>(view, "DesktopNames").Children.Count);
+        Assert.Equal("Ops", Named<TextBox>(view, "DesktopName1").Text);
+
+        // A file with more names than desktops: the compositor counts the names.
+        _folder.Write(_folder.User("comp", "config.toml"), "version = 1\n[desktops]\ncount = 1\nnames = [\"A\", \"B\", \"C\"]\n");
+        context.Comp.Reload();
+        page.Refresh();
+        Assert.Equal(2, count.SelectedIndex);
+        Assert.Equal("C", Named<TextBox>(view, "DesktopName3").Text);
+
+        page.Defaults();
+        Assert.DoesNotContain("[desktops]\ncount", CompFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("names = [", CompFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("buttons", ShellFile, StringComparison.Ordinal);
+        Assert.Equal(0, buttons.SelectedIndex);
+    });
+
+    [Fact]
+    public Task ThePanelIsPreviewedThenResetOrApplied() => Run(() =>
+    {
+        _folder.Write(_folder.User("shell", "shell.toml"), "version = 1\n# Mine.\n[panel]\nthickness = 48\n[launcher]\nfavorites = [\"a.desktop\"]\n");
+        using var context = Context();
+        var page = new PanelPage(context);
+        var view = page.View;
+        var footer = page.Footer;
+        Assert.False(page.Previewing);
+        Assert.False(Named<Button>(footer, "Reset").IsEnabled);
+        Assert.Equal("Changes preview at once and take effect on Apply.", Named<TextBlock>(footer, "PanelNote").Text);
+        Assert.Equal(1, Named<Segmented>(view, "PanelEdge").SelectedIndex);
+
+        // Shown at once: written for the shell, the original kept.
+        Named<Segmented>(view, "PanelEdge").SelectedIndex = 0;
+        Named<ToggleSwitch>(view, "AutoHide").IsChecked = true;
+        Assert.Contains("edge = \"top\"", ShellFile, StringComparison.Ordinal);
+        Assert.Contains("auto-hide = true", ShellFile, StringComparison.Ordinal);
+        Assert.True(page.Previewing);
+        Assert.True(File.Exists(PreviewCopy));
+        Assert.Equal("Previewing changes. Apply to keep them.", Named<TextBlock>(footer, "PanelNote").Text);
+        Assert.True(Named<Button>(footer, "Apply").IsEnabled);
+
+        // Meanwhile the launcher saves its favorites: Reset keeps them.
+        context.Shell.Set("launcher", "favorites", Reika.Config.ConfigEditor.Array(["b.desktop"]));
+        Click(Named<Button>(footer, "Reset"));
+        Assert.False(page.Previewing);
+        Assert.False(File.Exists(PreviewCopy));
+        Assert.Equal("version = 1\n# Mine.\n[panel]\nthickness = 48\n[launcher]\nfavorites = [\"b.desktop\"]\n", ShellFile);
+        Assert.Equal(1, Named<Segmented>(view, "PanelEdge").SelectedIndex);
+
+        // Applied: kept.
+        Named<Segmented>(view, "Grouping").SelectedIndex = 0;
+        Assert.Equal("Windows of the same app share one button. Click it to pick a window.", HintOf(view, "Grouping"));
+        Click(Named<Button>(footer, "Apply"));
+        Assert.False(page.Previewing);
+        Assert.False(File.Exists(PreviewCopy));
+        Assert.Contains("grouping = \"always\"", ShellFile, StringComparison.Ordinal);
+    });
+
+    static string HintOf(Control view, string name) =>
+        ((StackPanel)Named<Control>(view, name).Parent!).Children.OfType<TextBlock>().Last().Text!;
+
+    [Fact]
+    public Task LeavingAPreviewAsksAndClosingPutsItBack() => Run(() =>
+    {
+        using var context = Context();
+        var window = new SettingsWindow(context, Program.Pages(context), "panel");
+        window.Show();
+        try
+        {
+            var page = (PanelPage)window.Current;
+            var mark = Named<Border>(window, "Previewing-panel");
+            Assert.False(mark.IsVisible);
+            Named<Segmented>(page.View, "PanelEdge").SelectedIndex = 2;
+            Assert.True(mark.IsVisible);
+            Assert.Equal("Previewing changes. Apply to keep them.", Named<TextBlock>(window, "PanelNote").Text);
+
+            // Keep editing: still here.
+            Click(Named<Button>(window, "Page-appearance"));
+            var dialog = Named<Panel>(window, "Dialog");
+            Assert.True(dialog.IsVisible);
+            Click(Action(Named<DialogCard>(dialog, "LeaveDialog"), "KeepEditing"));
+            Assert.False(dialog.IsVisible);
+            Assert.Equal("panel", window.Current.Id);
+
+            // Discard: put back, then the other page.
+            Click(Named<Button>(window, "Page-appearance"));
+            Click(Action(Named<DialogCard>(dialog, "LeaveDialog"), "Discard"));
+            Assert.Equal("appearance", window.Current.Id);
+            Assert.DoesNotContain("edge", ShellFile, StringComparison.Ordinal);
+            Assert.False(mark.IsVisible);
+
+            // Apply: kept, then the other page.
+            window.Open("panel");
+            Named<Segmented>(page.View, "PanelEdge").SelectedIndex = 3;
+            window.Open("windows");
+            Click(Action(Named<DialogCard>(dialog, "LeaveDialog"), "ApplyAndLeave"));
+            Assert.Equal("windows", window.Current.Id);
+            Assert.Contains("edge = \"right\"", ShellFile, StringComparison.Ordinal);
+            Assert.False(File.Exists(PreviewCopy));
+
+            // Closing the window puts a preview back.
+            window.Open("panel");
+            Named<Segmented>(page.View, "PanelEdge").SelectedIndex = 0;
+            Click(Named<Button>(window, "OpenDisplays"));
+            Click(Action(Named<DialogCard>(dialog, "LeaveDialog"), "KeepEditing"));
+        }
+        finally
+        {
+            window.Close();
+        }
+        Assert.Contains("edge = \"right\"", ShellFile, StringComparison.Ordinal);
+        Assert.False(File.Exists(PreviewCopy));
+    });
+
+    [Fact]
+    public Task APreviewLeftByACrashIsPutBackAtTheNextStart() => Run(() =>
+    {
+        // A preview of the left edge, from a file without [panel], then a crash.
+        _folder.Write(PreviewCopy, "");
+        _folder.Write(_folder.User("shell", "shell.toml"), "version = 1\n[panel]\nedge = \"left\"\n[icons]\ntheme = \"Papirus\"\n");
+        using var context = Context();
+        var page = new PanelPage(context);
+        Assert.False(page.Previewing);
+        Assert.False(File.Exists(PreviewCopy));
+        Assert.Equal("version = 1\n[panel]\n[icons]\ntheme = \"Papirus\"\n", ShellFile);
     });
 }
 
