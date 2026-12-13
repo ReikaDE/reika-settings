@@ -17,12 +17,18 @@ public sealed class ComponentDefaultsTests
     [Theory]
     [InlineData("reika-comp/resources/config.toml", "comp")]
     [InlineData("reika-shell/src/Reika.Shell/Resources/shell.toml", "shell")]
+    [InlineData("reika-session/resources/session.toml", "session")]
     public void TheDefaultsAreTheComponentsOwn(string file, string component)
     {
         var path = Path.Combine(Siblings, file);
         Assert.SkipWhen(!File.Exists(path), $"No {file} beside this checkout.");
         var theirs = ConfigLoader.ReadFile(path);
-        var ours = ConfigLoader.ParseText(component, component == "comp" ? Components.CompDefaults : Components.ShellDefaults);
+        var ours = ConfigLoader.ParseText(component, component switch
+        {
+            "comp" => Components.CompDefaults,
+            "shell" => Components.ShellDefaults,
+            _ => Components.SessionDefaults,
+        });
         foreach (var (key, value) in Flatten(ours, ""))
         {
             Assert.True(TryGet(theirs, key, out var their), $"{file} has no {key}");

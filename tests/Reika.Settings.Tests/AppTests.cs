@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Reika.Desktop;
+using Reika.Services.Tests;
 using Reika.Settings.Files;
 using Reika.Settings.Pages;
 using Reika.UI.Controls;
@@ -40,11 +41,19 @@ public sealed class AppTests : IDisposable
 
     static Task Run(Action action) => Session.Value.Dispatch(action, TestContext.Current.CancellationToken);
 
-    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null)
+    /// <summary>A socket that is never there: no audio server, no system bus.</summary>
+    const string Nowhere = "/nonexistent/reika-settings-tests";
+
+    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null, string? audio = null, string? power = null)
     {
         var xdg = new XdgEnvironment { DataHome = Path.Combine(_folder.Root, "data"), DataDirs = [], Home = _folder.Root };
         return new SettingsContext(_folder.Comp(), _folder.Shell(), xdg)
         {
+            Session = _folder.Session(),
+            // Never the session's audio server or the system bus.
+            Audio = () => new Reika.Services.Audio.AudioMixer(SynchronizationContext.Current, "Reika Settings tests", audio ?? "unix:" + Nowhere),
+            Power = () => new Reika.Services.Power.PowerService(power ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
+            Sys = Path.Combine(_folder.Root, "sys"),
             Xkb = new(KeyboardTests.SampleCatalog()),
             KeyboardFallback = () => system ?? new KeyboardSetting("us", "", "", ""),
             // Never the session's compositor: a page test that needs displays gives its own.
@@ -64,6 +73,20 @@ public sealed class AppTests : IDisposable
     string CompFile => _folder.Read(_folder.User("comp", "config.toml"));
 
     string ShellFile => _folder.Read(_folder.User("shell", "shell.toml"));
+
+    string SessionFile => _folder.Read(_folder.User("session", "session.toml"));
+
+    /// <summary>Runs the UI thread's jobs until the condition holds, for events from other threads.</summary>
+    static void Until(Func<bool> condition, string what)
+    {
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition())
+        {
+            Assert.True(waited.Elapsed < TimeSpan.FromSeconds(10), $"{what} did not happen in 10 s.");
+            Settle();
+            Thread.Sleep(20);
+        }
+    }
 
     [Fact]
     public Task TheAppearancePageWritesAndResets() => Run(() =>
@@ -538,6 +561,214 @@ public sealed class AppTests : IDisposable
         Assert.Contains("edge = \"right\"", ShellFile, StringComparison.Ordinal);
         Assert.False(File.Exists(PreviewCopy));
     });
+
+    [Fact]
+    public async Task TheSoundPageSetsTheAudioServer()
+    {
+        Assert.SkipWhen(!PrivateAudio.Available, "No PipeWire, WirePlumber, or pactl.");
+        await using var audio = await PrivateAudio.StartAsync();
+        await audio.AddDevicesAsync();
+        audio.Pactl("load-module", "module-null-sink", "sink_name=other_out", "sink_properties=device.description=Headphones");
+        audio.Pactl("load-module", "module-null-sink", "sink_name=other_in", "media.class=Audio/Source/Virtual",
+            "sink_properties=device.description=Headset");
+        string Default(string what) => audio.Pactl("info").Split('\n').First(l => l.StartsWith(what, StringComparison.Ordinal))[what.Length..].Trim();
+        await Run(() =>
+        {
+            using var context = Context(audio: audio.Server);
+            var page = new SoundPage(context);
+            var view = page.View;
+            Until(() => Named<StackPanel>(view, "Outputs").Children.OfType<Button>().Count() == 2, "both outputs");
+            Assert.False(Named<TextBlock>(view, "NoAudio").IsVisible);
+            Assert.Contains("Speakers", Text(Named<StackPanel>(view, "Outputs")), StringComparison.Ordinal);
+
+            // The output: chosen in the list, as the volume applet does.
+            Click(Named<Button>(view, "Output-other_out"));
+            Until(() => Default("Default Sink:") == "other_out", "the new default output");
+            Until(() => Named<Button>(view, "Output-other_out").Classes.Contains("chosen"), "the list follows");
+
+            // Its volume and balance, once the slider rests.
+            Named<Slider>(view, "Volume").Value = 40;
+            page.Flush();
+            Until(() => audio.Pactl("get-sink-volume", "other_out").Contains("40%", StringComparison.Ordinal), "40 %");
+            Named<Slider>(view, "Balance").Value = -100;
+            page.Flush();
+            Until(() => Text((Control)Named<Slider>(view, "Balance").Parent!).Contains("L 100", StringComparison.Ordinal)
+                && audio.Pactl("get-sink-volume", "other_out").Contains("0%", StringComparison.Ordinal), "left only");
+
+            // The microphone and its volume.
+            var microphone = Named<ComboBox>(view, "Microphone");
+            Assert.Equal(2, microphone.ItemCount);
+            microphone.SelectedItem = microphone.Items.OfType<ComboBoxItem>().Single(i => Equals(i.Tag, "other_in"));
+            Until(() => Default("Default Source:") == "other_in", "the new default input");
+            // The page shows the new microphone's level once it has heard of the change.
+            audio.Pactl("set-source-volume", "other_in", "80%");
+            Until(() => Named<Slider>(view, "InputVolume").Value == 80, "the new microphone's level");
+            Named<Slider>(view, "InputVolume").Value = 55;
+            page.Flush();
+            Until(() => audio.Pactl("get-source-volume", "other_in").Contains("55%", StringComparison.Ordinal), "55 %");
+
+            // Nothing is heard while the page is not on screen.
+            Assert.DoesNotContain("Level meter", audio.Pactl("list", "source-outputs"), StringComparison.Ordinal);
+            page.Closing();
+        });
+    }
+
+    [Fact]
+    public async Task TheMicrophoneIsHeardOnlyWhileTheSoundPageIsShown()
+    {
+        Assert.SkipWhen(!PrivateAudio.Available, "No PipeWire, WirePlumber, or pactl.");
+        await using var audio = await PrivateAudio.StartAsync();
+        await audio.AddDevicesAsync();
+        bool Heard() => audio.Pactl("list", "source-outputs").Contains("Level meter", StringComparison.Ordinal);
+        await Run(() =>
+        {
+            using var context = Context(audio: audio.Server);
+            var window = new SettingsWindow(context, Program.Pages(context), "sound");
+            window.Show();
+            Until(Heard, "the meter");
+            Click(Named<Button>(window, "Page-appearance"));
+            Until(() => !Heard(), "the meter stopped");
+            Click(Named<Button>(window, "Page-sound"));
+            Until(Heard, "the meter again");
+            window.Close();
+            Until(() => !Heard(), "the meter stopped with the window");
+        });
+    }
+
+    [Fact]
+    public Task WithoutAnAudioServerTheSoundPageSaysSo() => Run(() =>
+    {
+        using var context = Context();
+        var page = new SoundPage(context);
+        var view = page.View;
+        Settle();
+        Assert.True(Named<TextBlock>(view, "NoAudio").IsVisible);
+        Assert.Equal("Changes apply right away.", ((TextBlock)page.Footer).Text);
+        page.Closing();
+    });
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0.0005, 0)]
+    [InlineData(0.01, 7)]
+    [InlineData(0.1, 13)]
+    [InlineData(1, 20)]
+    public void TheMeterIsInDecibels(double peak, int lit) => Assert.Equal(lit, SoundPage.Lit(peak));
+
+    [Fact]
+    public async Task ThePowerPageWritesTheSessionsAndTheShellsFiles()
+    {
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        await using var bus = await PrivateBus.StartAsync();
+        using var standIns = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await standIns.ConnectAsync();
+        // A laptop: a battery with a charge limit, a lid, and the three profiles.
+        var upower = new UPowerStandIn(standIns) { LidIsPresent = true };
+        upower.Add("DisplayDevice", new DeviceValues { Type = 2, IsPresent = true, Percentage = 70, State = 2 });
+        var battery = upower.Add("battery_BAT0", new DeviceValues
+        {
+            Type = 2,
+            IsPresent = true,
+            PowerSupply = true,
+            Percentage = 70,
+            State = 2,
+            ChargeThresholdSupported = true,
+            ChargeStartThreshold = 75,
+            ChargeEndThreshold = 80,
+        });
+        var profiles = new ProfilesStandIn(standIns);
+        standIns.AddMethodHandler(profiles);
+        await standIns.RequestNameAsync("org.freedesktop.UPower");
+        await standIns.RequestNameAsync("net.hadess.PowerProfiles");
+        // Only s2idle: sleep when idle is off unless turned on.
+        _folder.Write(Path.Combine(_folder.Root, "sys", "power", "mem_sleep"), "[s2idle]\n");
+
+        await Run(() =>
+        {
+            using var context = Context(power: bus.Address);
+            var page = new PowerPage(context);
+            var view = page.View;
+            Until(() => Named<ToggleSwitch>(view, "ChargeLimit").IsEffectivelyVisible || Named<Segmented>(view, "Profile").ItemCount == 3, "the power services");
+            Until(() => Named<Segmented>(view, "Profile").ItemCount == 3 && Named<ComboBox>(view, "Lid").IsEffectivelyVisible
+                && Named<ToggleSwitch>(view, "ChargeLimit").Content as string == "Stop charging at 80%", "the laptop");
+
+            // The profile is the daemon's.
+            var profile = Named<Segmented>(view, "Profile");
+            Assert.Equal("balanced", (profile.SelectedItem as SegmentedItem)?.Tag);
+            profile.SelectedIndex = 2;
+            Until(() => profiles.ActiveProfile == "performance", "performance");
+            Until(() => Named<TextBlock>(view, "ProfileNote").IsVisible, "the note");
+            Assert.Equal("Uses more power and runs warmer.", Named<TextBlock>(view, "ProfileNote").Text);
+
+            // Times, plugged in and on battery, into the session's file.
+            Assert.Equal(10L, (Named<ComboBox>(view, "ScreenOffPlugged").SelectedItem as ComboBoxItem)?.Tag);
+            Named<ComboBox>(view, "ScreenOffPlugged").SelectedItem = Named<ComboBox>(view, "ScreenOffPlugged").Items.OfType<ComboBoxItem>().Single(i => Equals(i.Tag, 0L));
+            Assert.Contains("[idle.plugged]\noff = 0", SessionFile, StringComparison.Ordinal);
+            Named<ComboBox>(view, "ScreenOffBattery").SelectedItem = Named<ComboBox>(view, "ScreenOffBattery").Items.OfType<ComboBoxItem>().Single(i => Equals(i.Tag, 2L));
+            Assert.Contains("[idle.battery]\noff = 2", SessionFile, StringComparison.Ordinal);
+
+            // Sleep when idle: off here, and its times hidden, until turned on.
+            var sleeps = Named<ToggleSwitch>(view, "SleepWhenIdle");
+            Assert.False(sleeps.IsChecked);
+            Assert.False(Named<ComboBox>(view, "SleepPlugged").IsEffectivelyVisible);
+            sleeps.IsChecked = true;
+            Assert.Contains("[sleep]\nwhen-idle = \"on\"", SessionFile, StringComparison.Ordinal);
+            Assert.True(Named<ComboBox>(view, "SleepPlugged").IsEffectivelyVisible);
+
+            // The power key is the shell's; the lid the session's.
+            var key = Named<ComboBox>(view, "PowerKey");
+            key.SelectedItem = key.Items.OfType<ComboBoxItem>().Single(i => Equals(i.Tag, "sleep"));
+            Assert.Contains("[power]\nkey = \"sleep\"", ShellFile, StringComparison.Ordinal);
+            var lid = Named<ComboBox>(view, "Lid");
+            lid.SelectedItem = lid.Items.OfType<ComboBoxItem>().Single(i => Equals(i.Tag, "lock"));
+            Assert.Contains("[lid]\nclosed = \"lock\"", SessionFile, StringComparison.Ordinal);
+
+            // The charge limit is UPower's.
+            Named<ToggleSwitch>(view, "ChargeLimit").IsChecked = true;
+            Until(() => battery.Values.ChargeThresholdEnabled, "the limit on");
+
+            // A value the page does not offer is shown as it is.
+            _folder.Write(_folder.User("session", "session.toml"), "version = 1\n[idle.plugged]\noff = 7\n");
+            context.Session.Reload();
+            page.Refresh();
+            Assert.Equal(7L, (Named<ComboBox>(view, "ScreenOffPlugged").SelectedItem as ComboBoxItem)?.Tag);
+            Assert.Equal("7 minutes", (Named<ComboBox>(view, "ScreenOffPlugged").SelectedItem as ComboBoxItem)?.Content);
+
+            page.Defaults();
+            Assert.DoesNotContain("off = 7", SessionFile, StringComparison.Ordinal);
+            Assert.DoesNotContain("key =", ShellFile, StringComparison.Ordinal);
+            Assert.True(battery.Values.ChargeThresholdEnabled, "Defaults leaves the system's settings");
+            page.Closing();
+        });
+    }
+
+    [Fact]
+    public Task ADesktopsPowerPageHasNoBatteryOrLid() => Run(() =>
+    {
+        using var context = Context();
+        var page = new PowerPage(context);
+        var view = page.View;
+        Settle();
+        Assert.False(Named<ComboBox>(view, "Lid").IsEffectivelyVisible);
+        Assert.False(Named<ToggleSwitch>(view, "ChargeLimit").IsEffectivelyVisible);
+        Assert.False(Named<Segmented>(view, "Profile").IsEffectivelyVisible);
+        Assert.False(Named<ComboBox>(view, "ScreenOffBattery").IsEffectivelyVisible);
+        // Nothing readable about sleep: on.
+        Assert.True(Named<ToggleSwitch>(view, "SleepWhenIdle").IsChecked);
+        page.Closing();
+    });
+
+    [Theory]
+    [InlineData("s2idle [deep]\n", false, false)]
+    [InlineData("[s2idle]\n", false, true)]
+    [InlineData("[s2idle]\n", true, false)]
+    public void SleepIsAutomaticAsTheSessionDecides(string modes, bool lowPower, bool s2idleOnly)
+    {
+        var sys = Path.Combine(_folder.Root, "sys");
+        _folder.Write(Path.Combine(sys, "power", "mem_sleep"), modes);
+        Directory.CreateDirectory(Path.Combine(sys, "bus", "acpi", "devices", lowPower ? "PNP0D80:00" : "PNP0C0A:00"));
+        Assert.Equal(s2idleOnly, PowerPage.S2idleOnly(sys));
+    }
 
     [Fact]
     public Task APreviewLeftByACrashIsPutBackAtTheNextStart() => Run(() =>

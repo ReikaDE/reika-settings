@@ -40,6 +40,10 @@ public sealed class WindowTests
         { "panel", "smog", "ja-JP", "1920x1200*1.5" },
         { "windows", "smog", "en-US", "1280x800" },
         { "windows", "night", "ja-JP", "1920x1200*1.5" },
+        { "sound", "night", "en-US", "1280x800" },
+        { "sound", "smog", "ja-JP", "1920x1200*1.5" },
+        { "power", "smog", "en-US", "1280x800" },
+        { "power", "night", "ja-JP", "1920x1200*1.5" },
     };
 
     /// <summary>The compositor's settings for the tests: the app may arrange displays, as Reika's session allows.</summary>
@@ -55,7 +59,7 @@ public sealed class WindowTests
         var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
         var name = $"{page}-{theme}-{language}-{output.Replace('*', '@')}";
         var shot = shots is null ? "" : $"screenshot {Path.Combine(shots, $"{name}.png")}";
-        var maximized = shots is null || page is not ("input" or "displays" or "panel" or "windows") ? "" : $"""
+        var maximized = shots is null || page is not ("input" or "displays" or "panel" or "windows" or "power") ? "" : $"""
             button 0 maximize
             wait 1500
             screenshot {Path.Combine(shots, $"{name}-maximized.png")}
@@ -68,7 +72,18 @@ public sealed class WindowTests
             {maximized}
             wait 60000
             """, settings: Settings);
-        var (app, output_) = Start(comp, ["--session-bus", "none", "--page", page, "--theme", theme, "--language", language]);
+        // Sound: a private PipeWire with devices. Power: a laptop's services on a private bus.
+        await using var audio = page == "sound" && PrivateAudio.Available ? await PrivateAudio.StartAsync() : null;
+        if (audio is not null)
+        {
+            await audio.AddDevicesAsync();
+            audio.Pactl("load-module", "module-null-sink", "sink_name=other_out", "sink_properties=device.description=Headphones");
+            audio.Pactl("set-sink-volume", "test_out", "60%", "75%");
+        }
+        await using var bus = page == "power" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
+        using var standIns = bus is null ? null : await Laptop(bus.Address);
+        string[] services = [.. audio is null ? [] : new[] { "--audio-server", audio.Server }, .. bus is null ? [] : new[] { "--power-bus", bus.Address }];
+        var (app, output_) = Start(comp, ["--session-bus", "none", "--page", page, "--theme", theme, "--language", language, .. services]);
         try
         {
             await WaitFor(output_, app, l => l == $"page {page}");
@@ -355,9 +370,38 @@ public sealed class WindowTests
 
     static (Process Process, List<string> Output) Start(HeadlessCompositor comp, string[] args) => Start(comp, App, args);
 
+    /// <summary>A laptop's power services: a battery with a charge limit, a lid, and the three profiles.</summary>
+    static async Task<Tmds.DBus.Protocol.DBusConnection> Laptop(string address)
+    {
+        var connection = new Tmds.DBus.Protocol.DBusConnection(address);
+        await connection.ConnectAsync();
+        var upower = new UPowerStandIn(connection) { LidIsPresent = true };
+        upower.Add("DisplayDevice", new DeviceValues { Type = 2, IsPresent = true, Percentage = 70, State = 2 });
+        upower.Add("battery_BAT0", new DeviceValues
+        {
+            Type = 2,
+            IsPresent = true,
+            PowerSupply = true,
+            Percentage = 70,
+            State = 2,
+            ChargeThresholdSupported = true,
+            ChargeStartThreshold = 75,
+            ChargeEndThreshold = 80,
+        });
+        connection.AddMethodHandler(new ProfilesStandIn(connection));
+        await connection.RequestNameAsync("org.freedesktop.UPower");
+        await connection.RequestNameAsync("net.hadess.PowerProfiles");
+        return connection;
+    }
+
     static (Process Process, List<string> Output) Start(HeadlessCompositor comp, string program, string[] args)
     {
         var output = new List<string>();
+        // The app never reaches the session's audio server or the system bus.
+        if (program == App && !args.Contains("--audio-server"))
+            args = [.. args, "--audio-server", "none"];
+        if (program == App && !args.Contains("--power-bus"))
+            args = [.. args, "--power-bus", "none"];
         var process = comp.Start(program, args);
         process.OutputDataReceived += (_, e) =>
         {

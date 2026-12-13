@@ -30,7 +30,9 @@ page-appearance = Appearance
 page-displays = Displays
 page-panel = Panel & taskbar
 page-windows = Window behavior
+page-sound = Sound
 page-input = Input devices
+page-power = Power
 
 # A switch whose field label already names the setting.
 settings-on = On

@@ -485,7 +485,7 @@ sealed class InputPage(SettingsContext context) : SettingsPage(context)
 /// </summary>
 sealed class SliderField
 {
-    /// <summary>How long a value rests before it is written.</summary>
+    /// <summary>How long a value rests before it is written, unless the field says.</summary>
     static readonly TimeSpan Rest = TimeSpan.FromMilliseconds(350);
 
     readonly Slider _slider;
@@ -495,7 +495,8 @@ sealed class SliderField
     readonly DispatcherTimer _timer;
     bool _showing;
 
-    public SliderField(string name, double minimum, double maximum, double step, Func<double, string> format, Action<double> write)
+    public SliderField(string name, double minimum, double maximum, double step, Func<double, string> format, Action<double> write,
+        TimeSpan? rest = null)
     {
         _format = format;
         _write = write;
@@ -512,7 +513,7 @@ sealed class SliderField
             VerticalAlignment = VerticalAlignment.Center,
         };
         _value = new TextBlock { Width = 64, FontSize = 12, Classes = { "mono", "muted" }, VerticalAlignment = VerticalAlignment.Center };
-        _timer = new DispatcherTimer { Interval = Rest };
+        _timer = new DispatcherTimer { Interval = rest ?? Rest };
         _timer.Tick += (_, _) => Flush();
         _slider.ValueChanged += (_, _) =>
         {

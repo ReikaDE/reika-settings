@@ -21,7 +21,10 @@ namespace Reika.Settings;
 /// when the app runs already, it opens the page there and ends.
 /// <c>--theme ID</c> and <c>--language TAG</c> override the settings, and
 /// <c>--session-bus ADDRESS</c> names the bus for the one window (the
-/// environment's by default; <c>none</c> for no bus).
+/// environment's by default; <c>none</c> for no bus). <c>--audio-server
+/// ADDRESS</c> (<c>unix:/path/native</c>) and <c>--power-bus ADDRESS</c>
+/// stand in for the session's audio server and the system bus, for tests;
+/// <c>none</c> for neither.
 /// </summary>
 public static class Program
 {
@@ -46,12 +49,21 @@ public static class Program
             Appearance.Override(theme);
         Bus = bus;
         FirstPage = page;
+        AudioServer = Option(args, "--audio-server") is { } audio ? audio == "none" ? Nowhere : audio : null;
+        PowerBus = Option(args, "--power-bus") is { } power ? power == "none" ? "unix:path=" + Nowhere[5..] : power : null;
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
     internal static string? Bus { get; private set; }
 
     internal static string FirstPage { get; private set; } = "";
+
+    /// <summary>A socket that is never there: <c>none</c>'s audio server.</summary>
+    const string Nowhere = "unix:/nonexistent/reika-settings";
+
+    internal static string? AudioServer { get; private set; }
+
+    internal static string? PowerBus { get; private set; }
 
     /// <summary>Also used by Avalonia's designer.</summary>
     public static AppBuilder BuildAvaloniaApp() =>
@@ -65,7 +77,7 @@ public static class Program
 
     /// <summary>Every page, in the sidebar's order within its group.</summary>
     internal static IReadOnlyList<SettingsPage> Pages(SettingsContext context) => [
-        new AppearancePage(context), new PanelPage(context), new WindowsPage(context), new DisplaysPage(context), new InputPage(context),
+        new AppearancePage(context), new PanelPage(context), new WindowsPage(context), new DisplaysPage(context), new SoundPage(context), new InputPage(context), new PowerPage(context),
     ];
 }
 
@@ -85,7 +97,11 @@ sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            _context = new SettingsContext(Components.Comp(), Components.Shell(), XdgEnvironment.FromProcess());
+            _context = new SettingsContext(Components.Comp(), Components.Shell(), XdgEnvironment.FromProcess())
+            {
+                Audio = () => new Reika.Services.Audio.AudioMixer(SynchronizationContext.Current, "Reika Settings", Program.AudioServer),
+                Power = () => new Reika.Services.Power.PowerService(Program.PowerBus, SynchronizationContext.Current),
+            };
             var window = new SettingsWindow(_context, Program.Pages(_context), Program.FirstPage);
             desktop.MainWindow = window;
             desktop.Exit += (_, _) =>

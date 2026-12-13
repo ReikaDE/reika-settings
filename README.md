@@ -11,6 +11,11 @@ hand.
 | --- | --- |
 | The compositor | `~/.config/reika/comp/config.toml` |
 | The shell | `~/.config/reika/shell/shell.toml` |
+| The session | `~/.config/reika/session/session.toml` |
+
+The Sound page is the exception: the audio server keeps its own settings,
+and the page changes them there. The power profile and the charge limit
+are the system's, through power-profiles-daemon and UPower.
 
 Only the key that changes is written. Comments, the order of keys, and keys
 the app does not know stay as they were. A file with a mistake is never
@@ -26,7 +31,9 @@ from your files, so the built-in values apply again.
 | Panel & taskbar | `panel` | Position, thickness, auto-hide, other screens' panels; grouping, labels, which windows the panel lists |
 | Window behavior | `windows` | Title bar buttons of GTK, Chromium, and Electron programs; gaps; desktops and their names; tearing |
 | Displays | `displays` | Arrangement, resolution, refresh rate, scale, primary display, adaptive sync, color depth |
+| Sound | `sound` | Output device, volume, balance; microphone, its volume, and a level meter while the page is shown |
 | Input devices | `input` | Keyboard layouts and the key that switches them, key repeat; mouse and touchpad |
+| Power | `power` | Power profile; when the screen turns off and the computer sleeps, plugged in and on battery; the power button; closing the lid; the battery's charge limit |
 
 Keyboard layouts come from xkb's list (`evdev.xml`). Until the first change,
 the page shows the system's keyboard, which the compositor uses while its

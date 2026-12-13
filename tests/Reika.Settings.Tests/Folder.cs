@@ -23,6 +23,8 @@ sealed class Folder : IDisposable
 
     public SettingsSource Shell() => Components.Shell(Layers("shell", "shell.toml"));
 
+    public SettingsSource Session() => Components.Session(Layers("session", "session.toml"));
+
     public void Write(string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

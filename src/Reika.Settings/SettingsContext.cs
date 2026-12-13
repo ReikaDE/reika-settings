@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using Reika.Desktop;
+using Reika.Services.Audio;
+using Reika.Services.Power;
 using Reika.Settings.Files;
 
 namespace Reika.Settings;
@@ -14,6 +16,9 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
 
     /// <summary>The shell's settings.</summary>
     public SettingsSource Shell { get; } = shell;
+
+    /// <summary>The session's settings: when idle, sleep, and the lid.</summary>
+    public SettingsSource Session { get; init; } = Components.Session();
 
     /// <summary>The XDG folders: icons, cursors, pictures.</summary>
     public XdgEnvironment Xdg { get; } = xdg;
@@ -40,6 +45,15 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
     /// <summary>The compositor's displays, connected when the Displays page first opens; null without Wayland.</summary>
     public Func<IDisplayService?> Displays { get; init; } = DisplayConnection.Connect;
 
+    /// <summary>The audio server, for the Sound page; events come on the UI thread's context.</summary>
+    public Func<AudioMixer> Audio { get; init; } = () => new AudioMixer(SynchronizationContext.Current, "Reika Settings");
+
+    /// <summary>UPower, power-profiles-daemon, and logind, for the Power page.</summary>
+    public Func<PowerService> Power { get; init; } = () => new PowerService(context: SynchronizationContext.Current);
+
+    /// <summary>sysfs, where the Power page reads what sleep this computer has.</summary>
+    public string Sys { get; init; } = "/sys";
+
     /// <summary>The app's state folder: <c>$XDG_STATE_HOME/reika/settings</c>, where a preview keeps the original.</summary>
     public string StateFolder { get; init; } = Path.Combine(
         Environment.GetEnvironmentVariable("XDG_STATE_HOME") is { Length: > 0 } state ? state
@@ -57,11 +71,12 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
 
     public void Report(string? problem) => Problem?.Invoke(this, problem);
 
-    public IEnumerable<SettingsSource> All => [Comp, Shell];
+    public IEnumerable<SettingsSource> All => [Comp, Shell, Session];
 
     public void Dispose()
     {
         Comp.Dispose();
         Shell.Dispose();
+        Session.Dispose();
     }
 }

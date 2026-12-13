@@ -20,7 +20,9 @@ page-appearance = 外観
 page-displays = ディスプレイ
 page-panel = パネルとタスクバー
 page-windows = ウィンドウの動作
+page-sound = サウンド
 page-input = 入力デバイス
+page-power = 電源
 
 settings-on = オン
 settings-off = オフ

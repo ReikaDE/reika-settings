@@ -81,6 +81,30 @@ static class Components
 
         [titlebar]
         buttons = "minimize,maximize,close"
+
+        [power]
+        key = "prompt"
+        """;
+
+    /// <summary>The session's keys that the pages show (<c>reika-session/resources/session.toml</c>).</summary>
+    public const string SessionDefaults = """
+        version = 1
+
+        [idle.plugged]
+        dim = 5
+        off = 10
+        sleep = 15
+
+        [idle.battery]
+        dim = 2
+        off = 5
+        sleep = 10
+
+        [sleep]
+        when-idle = "auto"
+
+        [lid]
+        closed = "sleep"
         """;
 
     /// <summary>The compositor's settings, <c>comp/config.toml</c>.</summary>
@@ -88,4 +112,7 @@ static class Components
 
     /// <summary>The shell's settings, <c>shell/shell.toml</c>.</summary>
     public static SettingsSource Shell(ConfigLayers? layers = null) => new("shell", "shell.toml", ShellDefaults, layers);
+
+    /// <summary>The session's settings, <c>session/session.toml</c>.</summary>
+    public static SettingsSource Session(ConfigLayers? layers = null) => new("session", "session.toml", SessionDefaults, layers);
 }
