@@ -25,6 +25,33 @@ static class Components
 
         [windows]
         animations = true
+
+        [keyboard]
+        layout = ""
+        variant = ""
+        model = ""
+        options = ""
+        repeat-delay = 600
+        repeat-rate = 25
+
+        [mouse]
+        speed = 0.0
+        acceleration = "adaptive"
+        natural-scroll = false
+        left-handed = false
+
+        [touchpad]
+        speed = 0.0
+        acceleration = "adaptive"
+        natural-scroll = false
+        left-handed = false
+        tap = true
+        disable-while-typing = true
+        scroll = "two-finger"
+        click = "default"
+
+        [gestures]
+        desktop-swipe = 4
         """;
 
     /// <summary>The shell's keys that the pages show (<c>reika-shell/src/Reika.Shell/Resources/shell.toml</c>).</summary>

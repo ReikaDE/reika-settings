@@ -85,6 +85,11 @@ abstract class SettingsPage
     /// <summary>Removes the page's keys from the user's files, so the built-in values apply.</summary>
     public abstract void Defaults();
 
+    /// <summary>Writes changes that wait (a slider at rest for a moment); before the page is left or the window closes.</summary>
+    public virtual void Flush()
+    {
+    }
+
     /// <summary>Registers a setting for search.</summary>
     protected T Setting<T>(Func<string> name, T target) where T : Control
     {

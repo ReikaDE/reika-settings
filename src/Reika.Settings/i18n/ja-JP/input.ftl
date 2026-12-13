@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2026 ReikaDE contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+input-keyboard-section = キーボード
+input-layouts = 配列
+input-add-layout = 配列を追加…
+input-remove-layout = { $layout } を削除
+input-layout-search = 配列を検索
+input-layout-more = 名前を入力すると、ほかの配列も探せます。
+input-layout-none = 一致する配列がありません。短い言葉で試してください。
+input-layouts-system = ここで変更するまでは、システムのキーボード設定に従います。
+input-layouts-first = 新しいセッションは最初の配列で始まります。
+input-switch = 配列の切り替え
+input-switch-none = キーなし
+input-switch-meta-space = Meta+Space
+input-switch-alt-shift = Alt+Shift
+input-switch-ctrl-shift = Ctrl+Shift
+input-switch-caps = Caps Lock
+input-switch-shift-caps = Shift+Caps Lock
+input-repeat-delay = リピートまでの時間
+input-repeat-rate = リピートの速さ
+input-milliseconds = { $value } ms
+input-per-second = { $value } 回/秒
+input-test = テスト
+input-test-placeholder = ここに入力して設定を試せます
+
+input-mouse-section = マウス
+input-mouse-speed = マウスの速さ
+input-touchpad-speed = タッチパッドの速さ
+input-speed = 速さ
+input-acceleration = 加速
+input-acceleration-adaptive = 可変
+input-acceleration-flat = 一定
+input-acceleration-hint = 「一定」では、動かす速さに関係なくポインターが同じ距離だけ動きます。ゲームではこちらが好まれます。
+input-primary-button = 主ボタン
+input-primary-left = 左
+input-primary-right = 右
+input-natural-scroll = ナチュラルスクロール
+input-natural-scroll-hint = スマートフォンのように、指やホイールの向きに内容が動きます。
+input-mouse-natural-scroll = マウスのナチュラルスクロール
+input-touchpad-natural-scroll = タッチパッドのナチュラルスクロール
+
+input-touchpad-section = タッチパッド
+input-tap = タップでクリック
+input-tap-hint = 1 本指のタップでクリック、2 本指で右クリック、3 本指で中クリックになります。
+input-scrolling = スクロール
+input-scroll-two-finger = 2 本指
+input-scroll-edge = 端
+input-scroll-none = オフ
+input-right-click = 右クリック
+input-click-default = タッチパッドに従う
+input-click-areas = 右下の角
+input-click-fingers = 2 本指
+input-while-typing = 入力中は無視
+input-while-typing-hint = キーを押した直後は、タッチを少しの間無視します。
+input-desktop-swipe = デスクトップ切り替え
+input-swipe-three = 3 本指
+input-swipe-four = 4 本指
+input-swipe-off = オフ
+input-desktop-swipe-hint = タッチパッドを左右にスワイプすると、隣のデスクトップに切り替わります。

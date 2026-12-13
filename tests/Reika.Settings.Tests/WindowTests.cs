@@ -22,36 +22,50 @@ public sealed class WindowTests
     static string App => Path.GetFullPath(Environment.GetEnvironmentVariable("REIKA_SETTINGS") is { Length: > 0 } app ? app
         : typeof(WindowTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "Settings").Value!);
 
-    public static TheoryData<string, string, string> Looks => new()
+    public static TheoryData<string, string, string, string> Looks => new()
     {
-        { "night", "en-US", "1280x800" },
-        { "smog", "en-US", "1280x800" },
-        { "night", "ja-JP", "1280x800" },
-        { "smog", "ja-JP", "1920x1200*1.5" },
+        { "appearance", "night", "en-US", "1280x800" },
+        { "appearance", "smog", "en-US", "1280x800" },
+        { "appearance", "night", "ja-JP", "1280x800" },
+        { "appearance", "smog", "ja-JP", "1920x1200*1.5" },
+        { "input", "night", "en-US", "1280x800" },
+        { "input", "smog", "en-US", "1920x1200" },
+        { "input", "night", "ja-JP", "1920x1200" },
+        { "input", "smog", "ja-JP", "1920x1200*1.5" },
     };
 
+    /// <summary>The page, and for a page taller than the window, the window maximized.</summary>
     [Theory]
     [MemberData(nameof(Looks))]
-    public async Task TheWindowOpensOnItsPage(string theme, string language, string output)
+    public async Task TheWindowOpensOnItsPage(string page, string theme, string language, string output)
     {
         var program = HeadlessCompositor.Program;
         Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
         var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
-        var shot = shots is null ? "" : $"screenshot {Path.Combine(shots, $"appearance-{theme}-{language}-{output.Replace('*', '@')}.png")}";
+        var name = $"{page}-{theme}-{language}-{output.Replace('*', '@')}";
+        var shot = shots is null ? "" : $"screenshot {Path.Combine(shots, $"{name}.png")}";
+        var maximized = shots is null || page != "input" ? "" : $"""
+            button 0 maximize
+            wait 1500
+            screenshot {Path.Combine(shots, $"{name}-maximized.png")}
+            {(output == "1920x1200" ? $"click 540 159\nwait 1000\nscreenshot {Path.Combine(shots, $"{name}-picker.png")}" : "")}
+            """;
         using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
             wait-windows 1 30000
             wait 2500
             {shot}
+            {maximized}
             wait 60000
             """);
-        var (app, output_) = Start(comp, ["--session-bus", "none", "--page", "appearance", "--theme", theme, "--language", language]);
+        var (app, output_) = Start(comp, ["--session-bus", "none", "--page", page, "--theme", theme, "--language", language]);
         try
         {
-            await WaitFor(output_, app, l => l == "page appearance");
-            await Task.Delay(TimeSpan.FromSeconds(4), TestContext.Current.CancellationToken);
+            await WaitFor(output_, app, l => l == $"page {page}");
+            await Task.Delay(TimeSpan.FromSeconds(maximized.Length > 0 ? 8 : 4), TestContext.Current.CancellationToken);
             Assert.False(app.HasExited, string.Join('\n', output_));
             lock (output_)
-                Assert.DoesNotContain(output_, l => l.StartsWith("stderr: ", StringComparison.Ordinal) || l.StartsWith("mistake: ", StringComparison.Ordinal));
+                Assert.DoesNotContain(output_, l => l.StartsWith("stderr: ", StringComparison.Ordinal) || l.StartsWith("mistake: ", StringComparison.Ordinal)
+                    || l.StartsWith("xkb: ", StringComparison.Ordinal));
         }
         finally
         {

@@ -130,6 +130,7 @@ sealed class SettingsWindow : Window
             source.Watch();
         }
         L.LanguageChanged += (_, _) => Dispatcher.UIThread.Post(ShowBody);
+        Closing += (_, _) => _page.Flush();
         ShowBody();
     }
 
@@ -147,6 +148,7 @@ sealed class SettingsWindow : Window
 
     void Open(SettingsPage page, Control? target = null)
     {
+        _page.Flush();
         _page = page;
         _search.Text = "";
         ShowBody();

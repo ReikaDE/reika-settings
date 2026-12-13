@@ -38,6 +38,24 @@ static class Ui
         return block;
     }
 
+    /// <summary>
+    /// Shows these choices with the one tagged <paramref name="selected"/>
+    /// chosen. The items are replaced only when their tags differ: a page
+    /// refreshes from inside a box's own selection change, where replacing
+    /// them breaks the box.
+    /// </summary>
+    public static void Choices(ComboBox box, IReadOnlyList<ComboBoxItem> items, object? selected)
+    {
+        var current = box.Items.OfType<ComboBoxItem>().Select(i => i.Tag);
+        if (!current.SequenceEqual(items.Select(i => i.Tag)))
+        {
+            box.Items.Clear();
+            foreach (var item in items)
+                box.Items.Add(item);
+        }
+        box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(i => Equals(i.Tag, selected));
+    }
+
     /// <summary>A section: a heading with a line under it, then its fields.</summary>
     public static StackPanel Section(Func<string> heading, params Control[] fields)
     {

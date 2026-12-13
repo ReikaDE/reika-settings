@@ -18,6 +18,20 @@ changed: the page names the file and the line, and its settings stay
 read-only until the mistake is fixed. **Defaults** removes the page's keys
 from your files, so the built-in values apply again.
 
+## Pages
+
+| Page | ID | Settings |
+| --- | --- | --- |
+| Appearance | `appearance` | Theme, wallpaper, icon theme, cursor theme and size, reduce motion |
+| Input devices | `input` | Keyboard layouts and the key that switches them, key repeat; mouse and touchpad |
+
+Keyboard layouts come from xkb's list (`evdev.xml`). Until the first change,
+the page shows the system's keyboard, which the compositor uses while its
+file sets no layout; the first change copies the system's keyboard model and
+options into the file. A second layout gets Meta+Space to switch, unless a
+switch key is already set. The compositor's layouts also apply while an
+input method such as fcitx5 is running.
+
 ## Running
 
 ```sh

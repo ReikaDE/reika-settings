@@ -45,7 +45,7 @@ sealed class AppearancePage(SettingsContext context) : SettingsPage(context)
 
     protected override Control Build()
     {
-        _theme = new Segmented { Name = "Theme" };
+        _theme = new Segmented { Name = "Theme", AutoScrollToSelectedItem = false };
         _theme.Items.Add(Item(() => Strings.AppearanceThemeNight));
         _theme.Items.Add(Item(() => Strings.AppearanceThemeSmog));
         _theme.SelectionChanged += (_, _) =>
@@ -76,7 +76,7 @@ sealed class AppearancePage(SettingsContext context) : SettingsPage(context)
                 return;
             Change($"cursor theme {(id.Length == 0 ? "default" : id)}", () => Context.Comp.Set("cursor", "theme", ConfigEditor.String(id)));
         };
-        _cursorSize = new Segmented { Name = "CursorSize" };
+        _cursorSize = new Segmented { Name = "CursorSize", AutoScrollToSelectedItem = false };
         foreach (var size in CursorSizes)
             _cursorSize.Items.Add(new SegmentedItem { Content = $"{size}", Classes = { "mono" } });
         _cursorSize.SelectionChanged += (_, _) =>
@@ -161,18 +161,18 @@ sealed class AppearancePage(SettingsContext context) : SettingsPage(context)
     /// <summary>The themes, with the one in effect chosen; one that is not installed is listed by its name.</summary>
     static void FillThemes(ComboBox box, IReadOnlyList<InstalledTheme> themes, string current, Func<string>? defaultName)
     {
-        box.Items.Clear();
+        List<ComboBoxItem> items = [];
         if (defaultName is not null)
         {
             var item = new ComboBoxItem { Tag = "" };
             item.Bind(ContentControl.ContentProperty, Reika.Localization.Localization.Observe(defaultName));
-            box.Items.Add(item);
+            items.Add(item);
         }
         foreach (var theme in themes)
-            box.Items.Add(new ComboBoxItem { Content = theme.Name, Tag = theme.Id });
+            items.Add(new ComboBoxItem { Content = theme.Name, Tag = theme.Id });
         if (current.Length > 0 && !themes.Any(t => t.Id == current))
-            box.Items.Add(new ComboBoxItem { Content = current, Tag = current });
-        box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag! == current);
+            items.Add(new ComboBoxItem { Content = current, Tag = current });
+        Ui.Choices(box, items, current);
     }
 
     void FillWallpapers(string current, bool writable)

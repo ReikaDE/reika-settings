@@ -18,6 +18,25 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
     /// <summary>The XDG folders: icons, cursors, pictures.</summary>
     public XdgEnvironment Xdg { get; } = xdg;
 
+    /// <summary>xkb's layouts and switch keys, read when a page first needs them.</summary>
+    public Lazy<XkbCatalog> Xkb { get; init; } = new(() => XkbCatalog.Load());
+
+    /// <summary>The keyboard the compositor uses when its file sets no layout.</summary>
+    public Func<KeyboardSetting> KeyboardFallback { get; init; } =
+        () => KeyboardSetting.Fallback(Environment.GetEnvironmentVariable, ReadOrNull);
+
+    static string? ReadOrNull(string path)
+    {
+        try
+        {
+            return File.ReadAllText(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>A change could not be saved (the reason), or null when the last one was.</summary>
     public event EventHandler<string?>? Problem;
 

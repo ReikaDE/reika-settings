@@ -108,15 +108,28 @@ sealed class SettingsSource : IDisposable
         Write(path => ConfigEditor.Set(path, table, key, value));
     }
 
+    /// <summary>Sets several keys in one write, so the component never reads half of a change.</summary>
+    /// <inheritdoc cref="Set"/>
+    public void Set(params (string Table, string Key, string Value)[] values)
+    {
+        Write(path => ConfigEditor.Edit(path, text =>
+        {
+            foreach (var (table, key, value) in values)
+                text = ConfigEditor.With(text, table, key, value, path);
+            return text;
+        }));
+    }
+
     /// <summary>Removes keys from the user's file, so the system's or the built-in values apply.</summary>
     /// <inheritdoc cref="Set"/>
     public void Remove(params (string Table, string Key)[] keys)
     {
-        Write(path =>
+        Write(path => ConfigEditor.Edit(path, text =>
         {
             foreach (var (table, key) in keys)
-                ConfigEditor.Remove(path, table, key);
-        });
+                text = ConfigEditor.Without(text, table, key, path);
+            return text;
+        }));
     }
 
     void Write(Action<string> write)
