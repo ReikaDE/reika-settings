@@ -54,7 +54,8 @@ as it was, and leave the file's other keys as they are.
 Displays are the exception to the files: the page asks the compositor
 through `wlr-output-management-unstable-v1` and Reika's `reika_displays_v1`,
 which the compositor offers to programs its `[privileged]` list gives the
-`outputs` group. **Apply** starts a 15-second trial and asks "Keep these
+`outputs` group (the compositor's defaults name
+`/usr/lib/reika-settings/reika-settings`). **Apply** starts a 15-second trial and asks "Keep these
 display settings?"; without an answer, even if the app is gone, the
 compositor puts the previous layout back. A kept layout is saved by the
 compositor, for this set of monitors. Settings an `[[outputs]]` rule in
@@ -71,6 +72,10 @@ There is one window per session. The app owns `org.reika.Settings` on the
 session bus, and a second start asks the first to open its page:
 `org.reika.Settings.Open(s page)` at `/org/reika/Settings`.
 
+The pages' IDs: `appearance`, `panel`, `windows`, `displays`, `sound`,
+`input`, `power`, `region`. Reika's shell opens them from its applets and
+menus.
+
 `--theme ID` and `--language TAG` override the settings for this window;
 `--session-bus ADDRESS` names another bus (`none` for no bus).
 
@@ -84,6 +89,13 @@ just build
 just test
 just run Reika.Settings --page appearance
 ```
+
+`just install` publishes the app with NativeAOT into
+`$DESTDIR$PREFIX/lib/reika-settings` (`PREFIX` is `/usr/local` unless set;
+the compositor's allow list names the `/usr/lib` path), with a link in
+`bin` and the desktop entry. On Arch, `packaging/arch/PKGBUILD` builds a
+package, with the toolkit, the protocols, and the Avalonia fork at the
+revisions that `reika-epoch` pins.
 
 The headless tests start `reika-comp` from the checkout beside this one
 (`REIKA_COMP` names another). Set `REIKA_SHOTS` to a folder to keep their

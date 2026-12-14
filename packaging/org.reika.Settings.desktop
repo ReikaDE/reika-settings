@@ -11,5 +11,5 @@ Icon=preferences-system
 Categories=Settings;DesktopSettings;
 OnlyShowIn=Reika;
 StartupNotify=true
-Keywords=preferences;appearance;theme;wallpaper;
-Keywords[ja]=環境設定;外観;テーマ;壁紙;
+Keywords=preferences;appearance;theme;wallpaper;panel;taskbar;window;display;monitor;screen;keyboard;layout;mouse;touchpad;sound;volume;microphone;power;battery;sleep;lid;language;region;clock;
+Keywords[ja]=環境設定;外観;テーマ;壁紙;パネル;タスクバー;ウィンドウ;ディスプレイ;モニター;画面;キーボード;配列;マウス;タッチパッド;サウンド;音量;マイク;電源;バッテリー;スリープ;言語;地域;時計;
