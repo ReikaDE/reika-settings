@@ -32,6 +32,7 @@ page-panel = Panel & taskbar
 page-windows = Window behavior
 page-sound = Sound
 page-input = Input devices
+page-region = Region & language
 page-power = Power
 
 # A switch whose field label already names the setting.

@@ -18,6 +18,7 @@ static class Components
 
         [appearance]
         theme = "night"
+        han = "ja"
 
         [cursor]
         theme = ""
@@ -84,6 +85,10 @@ static class Components
 
         [power]
         key = "prompt"
+
+        [clock]
+        24-hour = true
+        first-day = "auto"
         """;
 
     /// <summary>The session's keys that the pages show (<c>reika-session/resources/session.toml</c>).</summary>

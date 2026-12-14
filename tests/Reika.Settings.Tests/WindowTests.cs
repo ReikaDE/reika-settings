@@ -44,6 +44,8 @@ public sealed class WindowTests
         { "sound", "smog", "ja-JP", "1920x1200*1.5" },
         { "power", "smog", "en-US", "1280x800" },
         { "power", "night", "ja-JP", "1920x1200*1.5" },
+        { "region", "night", "en-US", "1280x800" },
+        { "region", "smog", "ja-JP", "1920x1200*1.5" },
     };
 
     /// <summary>The compositor's settings for the tests: the app may arrange displays, as Reika's session allows.</summary>
@@ -59,7 +61,7 @@ public sealed class WindowTests
         var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
         var name = $"{page}-{theme}-{language}-{output.Replace('*', '@')}";
         var shot = shots is null ? "" : $"screenshot {Path.Combine(shots, $"{name}.png")}";
-        var maximized = shots is null || page is not ("input" or "displays" or "panel" or "windows" or "power") ? "" : $"""
+        var maximized = shots is null || page is not ("input" or "displays" or "panel" or "windows" or "power" or "region") ? "" : $"""
             button 0 maximize
             wait 1500
             screenshot {Path.Combine(shots, $"{name}-maximized.png")}

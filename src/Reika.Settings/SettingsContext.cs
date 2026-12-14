@@ -54,6 +54,59 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
     /// <summary>sysfs, where the Power page reads what sleep this computer has.</summary>
     public string Sys { get; init; } = "/sys";
 
+    /// <summary>
+    /// <c>$XDG_CONFIG_HOME</c>, else <c>~/.config</c>: where the user's
+    /// <c>locale.conf</c> and fontconfig rules are, which the Region &amp;
+    /// language page writes.
+    /// </summary>
+    public string ConfigHome { get; init; } =
+        Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") is { Length: > 0 } config && Path.IsPathRooted(config) ? config
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
+
+    /// <summary>The installed locales, as <c>locale -a</c> names them (<c>ja_JP.utf8</c>).</summary>
+    public Func<IReadOnlyList<string>> Locales { get; init; } = InstalledLocales;
+
+    /// <summary>The app's own environment, which the session gave it: the language now in effect.</summary>
+    public Func<string, string?> Variable { get; init; } = Environment.GetEnvironmentVariable;
+
+    /// <summary>Logs out, through the session, which asks programs to close first.</summary>
+    public Action LogOut { get; init; } = () => Run("reika-session", "logout");
+
+    static IReadOnlyList<string> InstalledLocales()
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("locale", "-a")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            });
+            if (process is null)
+                return [];
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit(5000);
+            return output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            Log.Write($"locales: locale -a: {e.Message}");
+            return [];
+        }
+    }
+
+    static void Run(string program, params string[] args)
+    {
+        try
+        {
+            using var _ = System.Diagnostics.Process.Start(program, args);
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Log.Write($"{program}: {e.Message}");
+        }
+    }
+
     /// <summary>The app's state folder: <c>$XDG_STATE_HOME/reika/settings</c>, where a preview keeps the original.</summary>
     public string StateFolder { get; init; } = Path.Combine(
         Environment.GetEnvironmentVariable("XDG_STATE_HOME") is { Length: > 0 } state ? state

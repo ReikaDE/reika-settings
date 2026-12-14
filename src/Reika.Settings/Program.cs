@@ -77,7 +77,7 @@ public static class Program
 
     /// <summary>Every page, in the sidebar's order within its group.</summary>
     internal static IReadOnlyList<SettingsPage> Pages(SettingsContext context) => [
-        new AppearancePage(context), new PanelPage(context), new WindowsPage(context), new DisplaysPage(context), new SoundPage(context), new InputPage(context), new PowerPage(context),
+        new AppearancePage(context), new PanelPage(context), new WindowsPage(context), new DisplaysPage(context), new SoundPage(context), new InputPage(context), new PowerPage(context), new RegionPage(context),
     ];
 }
 

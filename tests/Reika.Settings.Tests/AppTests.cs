@@ -59,8 +59,16 @@ public sealed class AppTests : IDisposable
             // Never the session's compositor: a page test that needs displays gives its own.
             Displays = () => displays,
             StateFolder = Path.Combine(_folder.Root, "state", "reika", "settings"),
+            // Never the user's locale.conf or fontconfig, nor this machine's locales and session.
+            ConfigHome = Path.Combine(_folder.Root, "config"),
+            Locales = () => ["C", "C.utf8", "POSIX", "en_US.utf8", "ja_JP.utf8", "de_DE.iso88591"],
+            Variable = name => _variables.GetValueOrDefault(name),
+            LogOut = () => _loggedOut++,
         };
     }
+
+    readonly Dictionary<string, string> _variables = new() { ["LANG"] = "en_US.UTF-8" };
+    int _loggedOut;
 
     static string Text(Control control) =>
         string.Join(" ", control.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text));
@@ -769,6 +777,103 @@ public sealed class AppTests : IDisposable
         Directory.CreateDirectory(Path.Combine(sys, "bus", "acpi", "devices", lowPower ? "PNP0D80:00" : "PNP0C0A:00"));
         Assert.Equal(s2idleOnly, PowerPage.S2idleOnly(sys));
     }
+
+    [Fact]
+    public Task TheRegionPageWritesTheLanguageForTheNextLogin() => Run(() =>
+    {
+        using var context = Context();
+        var page = new RegionPage(context);
+        var view = page.View;
+        var conf = Path.Combine(_folder.Root, "config", "locale.conf");
+
+        // Installed languages only, by their own names; now English, from the session.
+        var language = Named<ComboBox>(view, "Language");
+        Assert.Equal(["en_US.UTF-8", "ja_JP.UTF-8"], language.Items.OfType<ComboBoxItem>().Select(i => i.Tag));
+        Assert.Equal("en_US.UTF-8", (language.SelectedItem as ComboBoxItem)?.Tag);
+        Assert.Equal("日本語 (日本) · ja_JP.UTF-8", language.Items.OfType<ComboBoxItem>().Last().Content);
+        Assert.False(Named<Grid>(view, "Pending").IsVisible);
+        Assert.False(File.Exists(conf));
+
+        // Japanese: in the file, and not until the next login, which the page offers.
+        language.SelectedIndex = 1;
+        Assert.EndsWith("\nLANG=ja_JP.UTF-8\n", _folder.Read(conf), StringComparison.Ordinal);
+        Assert.True(Named<Grid>(view, "Pending").IsVisible);
+        Click(Named<Button>(view, "LogOut"));
+        Assert.Equal(1, _loggedOut);
+
+        // Formats: English ones in a Japanese session, then the language's again.
+        var formats = Named<ComboBox>(view, "Formats");
+        Assert.Equal("", (formats.SelectedItem as ComboBoxItem)?.Tag);
+        Assert.Equal("Same as the language", formats.Items.OfType<ComboBoxItem>().First().Content);
+        formats.SelectedItem = formats.Items.OfType<ComboBoxItem>().Single(i => Equals(i.Tag, "en_US.UTF-8"));
+        var text = _folder.Read(conf);
+        Assert.Contains("LANG=ja_JP.UTF-8\nLC_TIME=en_US.UTF-8\nLC_NUMERIC=en_US.UTF-8\n", text, StringComparison.Ordinal);
+        Assert.Contains("LC_PAPER=en_US.UTF-8", text, StringComparison.Ordinal);
+        formats.SelectedIndex = 0;
+        Assert.DoesNotContain("LC_", _folder.Read(conf), StringComparison.Ordinal);
+
+        // Once logged in again with it, nothing waits.
+        _variables["LANG"] = "ja_JP.utf8";
+        page.Refresh();
+        Assert.False(Named<Grid>(view, "Pending").IsVisible);
+
+        // Defaults: the system's language at the next login.
+        page.Defaults();
+        Assert.False(File.Exists(conf));
+    });
+
+    [Fact]
+    public Task FormatsAloneKeepALanguageInTheFile() => Run(() =>
+    {
+        using var context = Context();
+        var page = new RegionPage(context);
+        var formats = Named<ComboBox>(page.View, "Formats");
+        formats.SelectedItem = formats.Items.OfType<ComboBoxItem>().Single(i => Equals(i.Tag, "ja_JP.UTF-8"));
+        // Without LANG, the session would unset it.
+        Assert.Contains("LANG=en_US.UTF-8\n", _folder.Read(Path.Combine(_folder.Root, "config", "locale.conf")), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public Task TheClockAndTheHanFormsAreWritten() => Run(() =>
+    {
+        using var context = Context();
+        var page = new RegionPage(context);
+        var view = page.View;
+
+        var clock = Named<ToggleSwitch>(view, "Clock24");
+        Assert.True(clock.IsChecked);
+        clock.IsChecked = false;
+        Assert.Contains("[clock]\n24-hour = false", ShellFile, StringComparison.Ordinal);
+        var first = Named<ComboBox>(view, "FirstDay");
+        Assert.Equal("As the language has it (Sunday)", first.Items.OfType<ComboBoxItem>().First().Content);
+        first.SelectedItem = first.Items.OfType<ComboBoxItem>().Single(i => Equals(i.Tag, "monday"));
+        Assert.Contains("first-day = \"monday\"", ShellFile, StringComparison.Ordinal);
+
+        var han = Named<ComboBox>(view, "Han");
+        Assert.Equal("ja", (han.SelectedItem as ComboBoxItem)?.Tag);
+        han.SelectedItem = han.Items.OfType<ComboBoxItem>().Single(i => Equals(i.Tag, "zh-CN"));
+        Assert.Contains("[appearance]\nhan = \"zh-CN\"", CompFile, StringComparison.Ordinal);
+        var rule = Reika.Settings.Files.HanRule.PathIn(Path.Combine(_folder.Root, "config"));
+        Assert.Contains("Noto Sans CJK SC", _folder.Read(rule), StringComparison.Ordinal);
+
+        page.Defaults();
+        Assert.DoesNotContain("han =", CompFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("first-day", ShellFile, StringComparison.Ordinal);
+        Assert.False(File.Exists(rule));
+        Assert.True(clock.IsChecked);
+        Assert.Equal("ja", (han.SelectedItem as ComboBoxItem)?.Tag);
+    });
+
+    [Fact]
+    public Task AFileWithAMistakeWritesNoHanRule() => Run(() =>
+    {
+        _folder.Write(_folder.User("comp", "config.toml"), "version = 1\n[appearance\n");
+        using var context = Context();
+        var page = new RegionPage(context);
+        var han = Named<ComboBox>(page.View, "Han");
+        Assert.False(han.IsEnabled);
+        Assert.False(File.Exists(Reika.Settings.Files.HanRule.PathIn(Path.Combine(_folder.Root, "config"))));
+    });
 
     [Fact]
     public Task APreviewLeftByACrashIsPutBackAtTheNextStart() => Run(() =>

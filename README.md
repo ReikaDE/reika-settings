@@ -12,6 +12,8 @@ hand.
 | The compositor | `~/.config/reika/comp/config.toml` |
 | The shell | `~/.config/reika/shell/shell.toml` |
 | The session | `~/.config/reika/session/session.toml` |
+| The language, for the session at login | `~/.config/locale.conf` (`locale.conf(5)`) |
+| Han characters in other programs | `~/.config/fontconfig/conf.d/50-reika-han.conf` |
 
 The Sound page is the exception: the audio server keeps its own settings,
 and the page changes them there. The power profile and the charge limit
@@ -34,6 +36,7 @@ from your files, so the built-in values apply again.
 | Sound | `sound` | Output device, volume, balance; microphone, its volume, and a level meter while the page is shown |
 | Input devices | `input` | Keyboard layouts and the key that switches them, key repeat; mouse and touchpad |
 | Power | `power` | Power profile; when the screen turns off and the computer sleeps, plugged in and on battery; the power button; closing the lid; the battery's charge limit |
+| Region & language | `region` | Language and formats (installed locales only; at the next login, with Log out); 24-hour time and the calendar's first day; the forms of Han characters in text without a language |
 
 Keyboard layouts come from xkb's list (`evdev.xml`). Until the first change,
 the page shows the system's keyboard, which the compositor uses while its
