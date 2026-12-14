@@ -343,6 +343,7 @@ public sealed class WindowTests
         var program = HeadlessCompositor.Program;
         Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
         Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        Assert.SkipWhen(!CoreLimit.AllowsOne(), CoreLimit.Reason);
         await using var bus = await PrivateBus.StartAsync();
         using var comp = await HeadlessCompositor.StartAsync(program!, outputs: ["1280x800"], script: "wait 120000\n");
         var (first, firstOutput) = Start(comp, ["--session-bus", bus.Address, "--language", "en-US"]);

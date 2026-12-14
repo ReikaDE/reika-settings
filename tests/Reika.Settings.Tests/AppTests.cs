@@ -574,6 +574,7 @@ public sealed class AppTests : IDisposable
     public async Task TheSoundPageSetsTheAudioServer()
     {
         Assert.SkipWhen(!PrivateAudio.Available, "No PipeWire, WirePlumber, or pactl.");
+        Assert.SkipWhen(!CoreLimit.AllowsOne(), CoreLimit.Reason);
         await using var audio = await PrivateAudio.StartAsync();
         await audio.AddDevicesAsync();
         audio.Pactl("load-module", "module-null-sink", "sink_name=other_out", "sink_properties=device.description=Headphones");
@@ -625,6 +626,7 @@ public sealed class AppTests : IDisposable
     public async Task TheMicrophoneIsHeardOnlyWhileTheSoundPageIsShown()
     {
         Assert.SkipWhen(!PrivateAudio.Available, "No PipeWire, WirePlumber, or pactl.");
+        Assert.SkipWhen(!CoreLimit.AllowsOne(), CoreLimit.Reason);
         await using var audio = await PrivateAudio.StartAsync();
         await audio.AddDevicesAsync();
         bool Heard() => audio.Pactl("list", "source-outputs").Contains("Level meter", StringComparison.Ordinal);
@@ -667,6 +669,7 @@ public sealed class AppTests : IDisposable
     public async Task ThePowerPageWritesTheSessionsAndTheShellsFiles()
     {
         Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        Assert.SkipWhen(!CoreLimit.AllowsOne(), CoreLimit.Reason);
         await using var bus = await PrivateBus.StartAsync();
         using var standIns = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
         await standIns.ConnectAsync();
