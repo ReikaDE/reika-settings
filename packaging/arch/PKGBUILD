@@ -29,7 +29,7 @@ depends=(reika-comp reika-shell reika-session reika-theme reika-fonts
          glibc fontconfig icu cairo librsvg wayland libxkbcommon mesa libdrm
          libpulse xkeyboard-config)
 optdepends=('power-profiles-daemon: power profiles on the Power page')
-makedepends=(git just dotnet-sdk clang lld)
+makedepends=(git just dotnet-sdk-10.0 clang lld)
 checkdepends=(dbus)
 options=(!debug !lto)
 source=("${pkgname}::git+${REIKA_SRC:+file://}${REIKA_SRC:-ssh://git@github.com/ReikaDE/reika-settings.git}"
