@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReikaDE contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using Reika.UI;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -60,7 +61,8 @@ sealed class AppearancePage(SettingsContext context) : SettingsPage(context)
         _pictures = Pictures.Find(Context.Xdg);
 
         _iconThemes = Themes.Icons(Context.Xdg);
-        _icons = new ComboBox { Name = "IconTheme", MinWidth = 240 };
+        // Themes go by their own names (and the default item with them).
+        _icons = new ComboBox { Name = "IconTheme", MinWidth = 240 }.AsData();
         _icons.SelectionChanged += (_, _) =>
         {
             if (_refreshing || _icons.SelectedItem is not ComboBoxItem { Tag: string id })
@@ -69,7 +71,7 @@ sealed class AppearancePage(SettingsContext context) : SettingsPage(context)
         };
 
         _cursorThemes = Themes.Cursors(Context.Xdg);
-        _cursor = new ComboBox { Name = "CursorTheme", MinWidth = 240 };
+        _cursor = new ComboBox { Name = "CursorTheme", MinWidth = 240 }.AsData();
         _cursor.SelectionChanged += (_, _) =>
         {
             if (_refreshing || _cursor.SelectedItem is not ComboBoxItem { Tag: string id })

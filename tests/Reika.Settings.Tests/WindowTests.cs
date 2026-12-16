@@ -103,6 +103,54 @@ public sealed class WindowTests
         }
     }
 
+    public static TheoryData<string> Pages => ["appearance", "input", "displays", "panel", "windows", "sound", "power", "region"];
+
+    /// <summary>
+    /// Every text of the page in the pseudo-locale: translated (accented, in
+    /// brackets, a third longer) and whole (see Reika.UI's TextAudit). Data,
+    /// such as theme and device names, is marked as such and left out.
+    /// <c>REIKA_SHOTS_LANGUAGE</c> checks another language, for cut-off text
+    /// only; with <c>REIKA_SHOTS</c>, each page's texts are kept there.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public async Task EveryTextIsTranslatedAndFits(string page)
+    {
+        var program = HeadlessCompositor.Program;
+        Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
+        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: ["1280x800"], script: "wait 60000", settings: Settings);
+        await using var audio = page == "sound" && PrivateAudio.Available ? await PrivateAudio.StartAsync() : null;
+        if (audio is not null)
+            await audio.AddDevicesAsync();
+        await using var bus = page == "power" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
+        using var standIns = bus is null ? null : await Laptop(bus.Address);
+        string[] services = [.. audio is null ? [] : new[] { "--audio-server", audio.Server }, .. bus is null ? [] : new[] { "--power-bus", bus.Address }];
+        // The pseudo-locale, or another language for its list of texts.
+        var language = Environment.GetEnvironmentVariable("REIKA_SHOTS_LANGUAGE") is { Length: > 0 } other ? other : "qps-ploc";
+        var (app, output) = Start(comp, ["--session-bus", "none", "--page", page, "--language", language, .. services],
+            new Dictionary<string, string> { [Reika.UI.TextAudit.Variable] = "1" });
+        try
+        {
+            await WaitFor(output, app, l => l == $"page {page}");
+            // Several rounds of the check, after the page has its values.
+            await Task.Delay(TimeSpan.FromSeconds(4), TestContext.Current.CancellationToken);
+            Assert.False(app.HasExited, string.Join('\n', output));
+            string[] texts;
+            lock (output)
+                texts = [.. output.Where(l => l.StartsWith("text: ", StringComparison.Ordinal))];
+            if (Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep)
+                File.WriteAllLines(Path.Combine(keep, $"settings-{page}-texts.txt"), texts);
+            Assert.NotEmpty(texts);
+            Assert.DoesNotContain(texts, l => l.StartsWith("text: cut ", StringComparison.Ordinal));
+            if (language == "qps-ploc")
+                Assert.DoesNotContain(texts, l => l.StartsWith("text: plain ", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Stop(app);
+        }
+    }
+
     /// <summary>
     /// A click on Smog writes the compositor's file, which the compositor and
     /// the app follow at once: the screenshot after it shows both in Smog.
@@ -371,7 +419,8 @@ public sealed class WindowTests
         }
     }
 
-    static (Process Process, List<string> Output) Start(HeadlessCompositor comp, string[] args) => Start(comp, App, args);
+    static (Process Process, List<string> Output) Start(HeadlessCompositor comp, string[] args, IReadOnlyDictionary<string, string>? environment = null)
+        => Start(comp, App, args, environment);
 
     /// <summary>A laptop's power services: a battery with a charge limit, a lid, and the three profiles.</summary>
     static async Task<Tmds.DBus.Protocol.DBusConnection> Laptop(string address)
@@ -397,7 +446,7 @@ public sealed class WindowTests
         return connection;
     }
 
-    static (Process Process, List<string> Output) Start(HeadlessCompositor comp, string program, string[] args)
+    static (Process Process, List<string> Output) Start(HeadlessCompositor comp, string program, string[] args, IReadOnlyDictionary<string, string>? environment = null)
     {
         var output = new List<string>();
         // The app never reaches the session's audio server or the system bus.
@@ -405,7 +454,7 @@ public sealed class WindowTests
             args = [.. args, "--audio-server", "none"];
         if (program == App && !args.Contains("--power-bus"))
             args = [.. args, "--power-bus", "none"];
-        var process = comp.Start(program, args);
+        var process = comp.Start(program, args, environment);
         process.OutputDataReceived += (_, e) =>
         {
             if (e.Data is { } line)

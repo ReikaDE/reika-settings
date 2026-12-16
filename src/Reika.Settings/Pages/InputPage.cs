@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReikaDE contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using Reika.UI;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -340,8 +341,8 @@ sealed class InputPage(SettingsContext context) : SettingsPage(context)
                     Spacing = 8,
                     Children =
                     {
-                        new TextBlock { Text = Xkb.Short(entry.Layout), Width = 28, Classes = { "mono" }, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }.Res(TextBlock.ForegroundProperty, "Reika.Brush.Cyan"),
-                        new TextBlock { Text = entry.Description, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = Xkb.Short(entry.Layout), Width = 28, Classes = { "mono" }, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }.AsData().Res(TextBlock.ForegroundProperty, "Reika.Brush.Cyan"),
+                        new TextBlock { Text = entry.Description, VerticalAlignment = VerticalAlignment.Center }.AsData(),
                     },
                 },
             };
@@ -363,8 +364,8 @@ sealed class InputPage(SettingsContext context) : SettingsPage(context)
             Children =
             {
                 new TextBlock { Text = Xkb.Short(layout), FontSize = 11, FontWeight = FontWeight.Medium, Classes = { "mono" }, VerticalAlignment = VerticalAlignment.Center }
-                    .Res(TextBlock.ForegroundProperty, "Reika.Brush.Cyan"),
-                new TextBlock { Text = name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center },
+                    .AsData().Res(TextBlock.ForegroundProperty, "Reika.Brush.Cyan"),
+                new TextBlock { Text = name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center }.AsData(),
             },
         };
         if (removable)
@@ -512,7 +513,7 @@ sealed class SliderField
             Width = 264,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        _value = new TextBlock { Width = 64, FontSize = 12, Classes = { "mono", "muted" }, VerticalAlignment = VerticalAlignment.Center };
+        _value = new TextBlock { MinWidth = 64, FontSize = 12, Classes = { "mono", "muted" }, VerticalAlignment = VerticalAlignment.Center };
         _timer = new DispatcherTimer { Interval = rest ?? Rest };
         _timer.Tick += (_, _) => Flush();
         _slider.ValueChanged += (_, _) =>

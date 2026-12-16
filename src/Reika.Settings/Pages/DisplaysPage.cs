@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReikaDE contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using Reika.UI;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -157,7 +158,7 @@ sealed class DisplaysPage(SettingsContext context) : SettingsPage(context)
         _fixed.Name = "DisplayFixed";
         _fixed.FontSize = 12;
 
-        _heading = new TextBlock { Name = "DisplayHeading", Classes = { "heading" } };
+        _heading = new TextBlock { Name = "DisplayHeading", Classes = { "heading" } }.AsData();
         _options = Ui.Section(_heading,
             Setting(() => Strings.DisplaysUse, _enabledField),
             Setting(() => Strings.DisplaysResolution, Ui.Field(() => Strings.DisplaysResolution, _resolution)),

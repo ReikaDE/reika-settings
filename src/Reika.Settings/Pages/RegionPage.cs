@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReikaDE contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using Reika.UI;
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -48,13 +49,14 @@ sealed class RegionPage(SettingsContext context) : SettingsPage(context)
     {
         _file = new LocaleFile(Path.Combine(Context.ConfigHome, "locale.conf"));
 
-        _language = new ComboBox { Name = "Language", MinWidth = 280 };
+        // Locales go by their own languages' names.
+        _language = new ComboBox { Name = "Language", MinWidth = 280 }.AsData();
         _language.SelectionChanged += (_, _) =>
         {
             if (!_refreshing && _language.SelectedItem is ComboBoxItem { Tag: string value })
                 Change($"language {value}", () => _file.Set(new Dictionary<string, string?> { ["LANG"] = value }));
         };
-        _formats = new ComboBox { Name = "Formats", MinWidth = 280 };
+        _formats = new ComboBox { Name = "Formats", MinWidth = 280 }.AsData();
         _formats.SelectionChanged += (_, _) =>
         {
             if (!_refreshing && _formats.SelectedItem is ComboBoxItem { Tag: string value })

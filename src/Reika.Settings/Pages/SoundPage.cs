@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReikaDE contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using Reika.UI;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -82,7 +83,8 @@ sealed class SoundPage(SettingsContext context) : SettingsPage(context)
             v => Set(Output, (mixer, device) => mixer.SetBalance(device, (int)Math.Round(v)), $"balance {v:0}"), Rest);
         _balanceField = Ui.Field(() => Strings.SoundBalance, _balance.View);
 
-        _input = new ComboBox { Name = "Microphone", MinWidth = 280 };
+        // Devices go by their own names.
+        _input = new ComboBox { Name = "Microphone", MinWidth = 280 }.AsData();
         _input.SelectionChanged += (_, _) =>
         {
             if (_refreshing || _input.SelectedItem is not ComboBoxItem { Tag: string name }
@@ -233,7 +235,7 @@ sealed class SoundPage(SettingsContext context) : SettingsPage(context)
                 {
                     mark.Docked(Dock.Left),
                     new Icon { Glyph = "volume", Size = 18, Margin = new Thickness(10, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center }.Docked(Dock.Left),
-                    new StackPanel { Children = { name, port } },
+                    new StackPanel { Children = { name, port } }.AsData(),
                 },
             },
         };

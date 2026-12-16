@@ -8,6 +8,9 @@ on:
 jobs:
   dotnet:
     uses: ReikaDE/reika-epoch/.github/workflows/dotnet.yml@main
+    with:
+      # The tests that start programs on reika-comp (the text checks among them).
+      compositor: true
   package:
     # The Arch package, built from source, installed, and started: slow, so
     # on main and on demand.
