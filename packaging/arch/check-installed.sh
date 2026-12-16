@@ -9,8 +9,8 @@
 # package unpacked elsewhere, and REIKA_COMP names a compositor that is not
 # installed.
 #
-# Without a compositor (reika-comp is not installed while its repository
-# is private), the app is started without one and must get as far as
+# Without a compositor (CI installs reika-comp only where the job asks for
+# it), the app is started without one and must get as far as
 # connecting: that runs the program, but not Skia.
 set -eu
 root=${ROOT:-}

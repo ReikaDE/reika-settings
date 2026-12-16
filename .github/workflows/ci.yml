@@ -14,6 +14,8 @@ jobs:
     if: github.event_name != 'pull_request'
     uses: ReikaDE/reika-epoch/.github/workflows/package.yml@main
     with:
+      # For the start on a compositor.
+      reika-packages: reika-comp
       system-packages: desktop-file-utils
   reuse:
     uses: ReikaDE/reika-epoch/.github/workflows/reuse.yml@main
