@@ -32,7 +32,7 @@ optdepends=('power-profiles-daemon: power profiles on the Power page')
 makedepends=(git just dotnet-sdk-10.0 clang lld)
 checkdepends=(dbus)
 options=(!debug !lto)
-source=("${pkgname}::git+${REIKA_SRC:+file://}${REIKA_SRC:-ssh://git@github.com/ReikaDE/reika-settings.git}"
+source=("${pkgname}::git+${REIKA_SRC:+file://}${REIKA_SRC:-https://github.com/ReikaDE/reika-settings.git}"
         "reika-epoch::git+https://github.com/ReikaDE/reika-epoch.git"
         "reika-toolkit::git+https://github.com/ReikaDE/reika-toolkit.git"
         "reika-protocols::git+https://github.com/ReikaDE/reika-protocols.git"
