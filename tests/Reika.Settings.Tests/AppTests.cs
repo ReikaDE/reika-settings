@@ -44,7 +44,7 @@ public sealed class AppTests : IDisposable
     /// <summary>A socket that is never there: no audio server, no system bus.</summary>
     const string Nowhere = "/nonexistent/reika-settings-tests";
 
-    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null, string? audio = null, string? power = null)
+    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null, string? audio = null, string? power = null, string xkbLanguage = "en-US")
     {
         var xdg = new XdgEnvironment { DataHome = Path.Combine(_folder.Root, "data"), DataDirs = [], Home = _folder.Root };
         return new SettingsContext(_folder.Comp(), _folder.Shell(), xdg)
@@ -55,6 +55,7 @@ public sealed class AppTests : IDisposable
             Power = () => new Reika.Services.Power.PowerService(power ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Sys = Path.Combine(_folder.Root, "sys"),
             Xkb = new(KeyboardTests.SampleCatalog()),
+            XkbLanguage = () => xkbLanguage,
             KeyboardFallback = () => system ?? new KeyboardSetting("us", "", "", ""),
             // Never the session's compositor: a page test that needs displays gives its own.
             Displays = () => displays,
@@ -191,6 +192,31 @@ public sealed class AppTests : IDisposable
         {
             window.Close();
         }
+    });
+
+    /// <summary>
+    /// In Japanese, layouts have xkb's Japanese names where it has them, and
+    /// the picker finds them by those, by the English ones, or by xkb's.
+    /// </summary>
+    [Fact]
+    public Task LayoutNamesAreInThePagesLanguage() => Run(() =>
+    {
+        using var context = Context(new KeyboardSetting("jp", "", "jp106", ""), xkbLanguage: "ja-JP");
+        var view = new InputPage(context).View;
+        Assert.Equal("JA 日本語", Text(Named<Border>(view, "Layout-jp")));
+
+        Click(Named<Button>(view, "AddLayout"));
+        var search = Named<TextBox>(view, "LayoutSearch");
+        var list = Named<StackPanel>(view, "LayoutList");
+        Assert.Equal(["EN 英語 (US)", "EN English (US, intl., with dead keys)", "JA 日本語 (かな)"], list.Children.Cast<Control>().Select(Text));
+        search.Text = "かな";
+        Assert.Equal(["JA 日本語 (かな)"], list.Children.Cast<Control>().Select(Text));
+        search.Text = "Kana";
+        Assert.Equal(["JA 日本語 (かな)"], list.Children.Cast<Control>().Select(Text));
+        search.Text = "english";
+        Assert.Equal(2, list.Children.Count);
+        search.Text = "us(intl)";
+        Assert.Single(list.Children);
     });
 
     /// <summary>A Japanese keyboard from the system: the first change keeps its model, and a second layout gets a switch key.</summary>

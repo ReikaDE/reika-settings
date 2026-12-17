@@ -41,7 +41,158 @@ public sealed class KeyboardTests
         </xkbConfigRegistry>
         """;
 
-    internal static XkbCatalog SampleCatalog() => XkbCatalog.Parse(new MemoryStream(Encoding.UTF8.GetBytes(Sample)));
+    /// <summary>The sample, with a few of xkb's Japanese names; never this machine's catalog.</summary>
+    internal static XkbCatalog SampleCatalog()
+    {
+        var xkb = XkbCatalog.Parse(new MemoryStream(Encoding.UTF8.GetBytes(Sample)));
+        xkb.Translations = language => language.StartsWith("ja", StringComparison.Ordinal)
+            ? new Dictionary<string, string> { ["English (US)"] = "英語 (US)", ["Japanese"] = "日本語", ["Japanese (Kana)"] = "日本語 (かな)", ["Menu"] = "メニュー" }
+            : new Dictionary<string, string>();
+        return xkb;
+    }
+
+    /// <summary>
+    /// A <c>.mo</c> file as msgfmt writes it (without the hash table, which
+    /// readers may ignore), in either byte order.
+    /// </summary>
+    internal static byte[] MoFile(IEnumerable<(string Id, string Text)> messages, bool bigEndian = false)
+    {
+        var list = messages.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
+        var ids = list.Select(m => Encoding.UTF8.GetBytes(m.Id)).ToList();
+        var texts = list.Select(m => Encoding.UTF8.GetBytes(m.Text)).ToList();
+        const int header = 28;
+        var originals = header;
+        var translations = originals + list.Count * 8;
+        var strings = translations + list.Count * 8;
+        using var stream = new MemoryStream();
+        void U32(uint value)
+        {
+            Span<byte> b = stackalloc byte[4];
+            if (bigEndian)
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(b, value);
+            else
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(b, value);
+            stream.Write(b);
+        }
+        U32(0x950412de);
+        U32(0);
+        U32((uint)list.Count);
+        U32((uint)originals);
+        U32((uint)translations);
+        U32(0);
+        U32((uint)strings);
+        var at = strings;
+        List<(int Length, int Offset)> idPlaces = [], textPlaces = [];
+        foreach (var id in ids)
+        {
+            idPlaces.Add((id.Length, at));
+            at += id.Length + 1;
+        }
+        foreach (var text in texts)
+        {
+            textPlaces.Add((text.Length, at));
+            at += text.Length + 1;
+        }
+        foreach (var (length, offset) in idPlaces.Concat(textPlaces))
+        {
+            U32((uint)length);
+            U32((uint)offset);
+        }
+        foreach (var bytes in ids.Concat(texts))
+        {
+            stream.Write(bytes);
+            stream.WriteByte(0);
+        }
+        return stream.ToArray();
+    }
+
+    static readonly (string, string)[] MoSample =
+    [
+        ("", "Content-Type: text/plain; charset=UTF-8\n"),
+        ("Japanese (Kana)", "日本語 (かな)"),
+        ("German", ""),
+        ("layout\u0004Menu", "メニュー (文脈)"),
+        ("One key\0Many keys", "キー"),
+        ("English (US)", "英語 (US)"),
+    ];
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMessageCatalogGivesItsPlainMessages(bool bigEndian)
+    {
+        var messages = MessageCatalog.Parse(MoFile(MoSample, bigEndian));
+        Assert.Equal(2, messages.Count);
+        Assert.Equal("日本語 (かな)", messages["Japanese (Kana)"]);
+        Assert.Equal("英語 (US)", messages["English (US)"]);
+    }
+
+    [Fact]
+    public void ABrokenMessageCatalogIsRefused()
+    {
+        Assert.Throws<FormatException>(() => MessageCatalog.Parse(Encoding.UTF8.GetBytes("not a catalog at all")));
+        var file = MoFile(MoSample);
+        Assert.Throws<FormatException>(() => MessageCatalog.Parse(file[..40]));
+        // A table that points past the end.
+        file[12] = 0xff;
+        file[13] = 0xff;
+        Assert.Throws<FormatException>(() => MessageCatalog.Parse(file));
+    }
+
+    [Theory]
+    [InlineData("ja-JP", new[] { "ja_JP", "ja" })]
+    [InlineData("ja", new[] { "ja" })]
+    [InlineData("pt-BR", new[] { "pt_BR", "pt" })]
+    [InlineData("zh-Hant-TW", new[] { "zh_TW", "zh" })]
+    [InlineData("es-419", new[] { "es_419", "es" })]
+    [InlineData("", new string[0])]
+    public void ALanguageLooksInItsFolders(string language, string[] folders) =>
+        Assert.Equal(folders, MessageCatalog.Folders(language));
+
+    [Fact]
+    public void ACatalogIsFoundByRegionThenLanguage()
+    {
+        var root = Directory.CreateTempSubdirectory("reika-settings-mo-");
+        try
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root.FullName, "ja", "LC_MESSAGES"));
+            File.WriteAllBytes(Path.Combine(folder.FullName, "xkeyboard-config-2.mo"), MoFile(MoSample));
+            Assert.Equal("日本語 (かな)", MessageCatalog.Load("xkeyboard-config-2", "ja-JP", root.FullName)["Japanese (Kana)"]);
+            Assert.Empty(MessageCatalog.Load("xkeyboard-config-2", "de-DE", root.FullName));
+            File.WriteAllText(Path.Combine(folder.FullName, "broken.mo"), "broken");
+            Assert.Empty(MessageCatalog.Load("broken", "ja-JP", root.FullName));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void XkbNamesAreInTheLanguageWhereXkbHasThem()
+    {
+        var xkb = SampleCatalog();
+        Assert.Equal("日本語 (かな)", xkb.Describe(new KeyboardLayout("jp", "kana"), "ja-JP"));
+        Assert.Equal("英語 (US)", xkb.Describe(new KeyboardLayout("us", ""), "ja-JP"));
+        // No translation: English, as in GNOME and KDE.
+        Assert.Equal("English (US, intl., with dead keys)", xkb.Describe(new KeyboardLayout("us", "intl"), "ja-JP"));
+        Assert.Equal("de(neo)", xkb.Describe(new KeyboardLayout("de", "neo"), "ja-JP"));
+        // English, the pseudo-locale, and no language read no catalog.
+        Assert.Equal("Japanese (Kana)", xkb.Describe(new KeyboardLayout("jp", "kana"), "en-US"));
+        Assert.Equal("Japanese (Kana)", xkb.Describe(new KeyboardLayout("jp", "kana"), "qps-ploc"));
+        Assert.Equal("Japanese (Kana)", xkb.Describe(new KeyboardLayout("jp", "kana")));
+        Assert.Equal("メニュー", xkb.Name("Menu", "ja-JP"));
+    }
+
+    [Fact]
+    public void TheInstalledCatalogNamesLayoutsInJapanese()
+    {
+        Assert.SkipWhen(!File.Exists(XkbCatalog.DefaultPath), "xkeyboard-config is not installed.");
+        Assert.SkipWhen(MessageCatalog.Load(XkbCatalog.Domain, "ja-JP").Count == 0, "xkeyboard-config's Japanese catalog is not installed.");
+        var xkb = XkbCatalog.Load();
+        Assert.Equal("日本語 (かな)", xkb.Describe(new KeyboardLayout("jp", "kana"), "ja-JP"));
+        Assert.Equal("英語 (US)", xkb.Describe(new KeyboardLayout("us", ""), "ja-JP"));
+    }
 
     [Fact]
     public void TheCatalogListsLayoutsVariantsAndSwitchKeys()

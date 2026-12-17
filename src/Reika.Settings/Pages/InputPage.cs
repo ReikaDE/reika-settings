@@ -316,18 +316,24 @@ sealed class InputPage(SettingsContext context) : SettingsPage(context)
         _pickerSearch.Focus();
     }
 
-    /// <summary>The layouts and variants whose name or xkb name contains what was typed, without those chosen.</summary>
+    /// <summary>
+    /// The layouts and variants whose name (in the page's language or in
+    /// English) or xkb name contains what was typed, without those chosen.
+    /// </summary>
     void FillPicker()
     {
         var query = (_pickerSearch.Text ?? "").Trim();
         var chosen = Keyboard().Layouts;
-        var matches = Xkb.Entries.Where(e => !chosen.Contains(e.Layout)
-            && (query.Length == 0
-                || e.Description.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-                || e.Layout.ToString().Contains(query, StringComparison.OrdinalIgnoreCase)));
+        var language = Context.XkbLanguage();
+        var matches = Xkb.Entries.Where(e => !chosen.Contains(e.Layout))
+            .Select(e => (Entry: e, Name: Xkb.Name(e.Description, language)))
+            .Where(m => query.Length == 0
+                || m.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                || m.Entry.Description.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                || m.Entry.Layout.ToString().Contains(query, StringComparison.OrdinalIgnoreCase));
         _pickerList.Children.Clear();
         var count = 0;
-        foreach (var entry in matches)
+        foreach (var (entry, name) in matches)
         {
             if (count++ == PickerRows)
                 break;
@@ -342,7 +348,7 @@ sealed class InputPage(SettingsContext context) : SettingsPage(context)
                     Children =
                     {
                         new TextBlock { Text = Xkb.Short(entry.Layout), Width = 28, Classes = { "mono" }, FontSize = 11, VerticalAlignment = VerticalAlignment.Center }.AsData().Res(TextBlock.ForegroundProperty, "Reika.Brush.Cyan"),
-                        new TextBlock { Text = entry.Description, VerticalAlignment = VerticalAlignment.Center }.AsData(),
+                        new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center }.AsData(),
                     },
                 },
             };
@@ -356,7 +362,7 @@ sealed class InputPage(SettingsContext context) : SettingsPage(context)
 
     Control Chip(KeyboardLayout layout, bool removable, bool writable)
     {
-        var name = Xkb.Describe(layout);
+        var name = Xkb.Describe(layout, Context.XkbLanguage());
         var content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -459,7 +465,7 @@ sealed class InputPage(SettingsContext context) : SettingsPage(context)
             items.Add(item);
         }
         if (current is not null && SwitchKeys.All(k => k.Option != current))
-            items.Add(new ComboBoxItem { Tag = current, Content = Xkb.Switches.GetValueOrDefault(current, current) });
+            items.Add(new ComboBoxItem { Tag = current, Content = Xkb.Switches.TryGetValue(current, out var english) ? Xkb.Name(english, Context.XkbLanguage()) : current });
         Ui.Choices(_switch, items, current);
     }
 

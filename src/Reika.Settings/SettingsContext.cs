@@ -26,6 +26,9 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
     /// <summary>xkb's layouts and switch keys, read when a page first needs them.</summary>
     public Lazy<XkbCatalog> Xkb { get; init; } = new(() => XkbCatalog.Load());
 
+    /// <summary>The language xkb's names are shown in: the app's.</summary>
+    public Func<string> XkbLanguage { get; init; } = () => Reika.Localization.Localization.Language;
+
     /// <summary>The keyboard the compositor uses when its file sets no layout.</summary>
     public Func<KeyboardSetting> KeyboardFallback { get; init; } =
         () => KeyboardSetting.Fallback(Environment.GetEnvironmentVariable, ReadOrNull);

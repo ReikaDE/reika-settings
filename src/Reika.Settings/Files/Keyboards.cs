@@ -11,7 +11,7 @@ readonly record struct KeyboardLayout(string Layout, string Variant)
     public override string ToString() => Variant.Length == 0 ? Layout : $"{Layout}({Variant})";
 }
 
-/// <summary>A layout or variant that xkb knows, by its English name (xkb's translations are not installed here).</summary>
+/// <summary>A layout or variant that xkb knows, by its English name (<see cref="XkbCatalog.Name"/> gives it in a language).</summary>
 /// <param name="Layout">The layout and variant.</param>
 /// <param name="Short">Two or three letters for the chip: <c>en</c>, <c>ja</c>.</param>
 /// <param name="Description">"English (US)", "Japanese (Kana)".</param>
@@ -23,6 +23,9 @@ sealed class XkbCatalog
     /// <summary>Where xkeyboard-config keeps its list.</summary>
     public const string DefaultPath = "/usr/share/X11/xkb/rules/evdev.xml";
 
+    /// <summary>xkeyboard-config's gettext domain, for its names in other languages.</summary>
+    public const string Domain = "xkeyboard-config-2";
+
     XkbCatalog(IReadOnlyList<XkbEntry> entries, IReadOnlyDictionary<string, string> switches)
     {
         Entries = entries;
@@ -31,6 +34,15 @@ sealed class XkbCatalog
     }
 
     readonly Dictionary<KeyboardLayout, XkbEntry> _byLayout;
+    readonly Dictionary<string, IReadOnlyDictionary<string, string>> _translations = [];
+
+    /// <summary>
+    /// Reads xkb's names in a language (BCP 47): by default
+    /// xkeyboard-config's own catalog, which names most layouts and fewer
+    /// variants.
+    /// </summary>
+    public Func<string, IReadOnlyDictionary<string, string>> Translations { get; set; } =
+        language => MessageCatalog.Load(Domain, language);
 
     /// <summary>Every layout, each followed by its variants, in the file's order.</summary>
     public IReadOnlyList<XkbEntry> Entries { get; }
@@ -98,8 +110,23 @@ sealed class XkbCatalog
     /// <summary>The entry for a layout, if xkb knows it.</summary>
     public XkbEntry? Find(KeyboardLayout layout) => _byLayout.GetValueOrDefault(layout);
 
-    /// <summary>The layout's name, or its xkb name when xkb does not know it.</summary>
-    public string Describe(KeyboardLayout layout) => Find(layout)?.Description ?? layout.ToString();
+    /// <summary>
+    /// An English name of xkb's in <paramref name="language"/>: itself in
+    /// English, in the pseudo-locale, and where xkb has no translation.
+    /// </summary>
+    public string Name(string english, string language)
+    {
+        if (language.Length == 0 || language == Reika.Localization.Localization.PseudoLanguage
+            || language.StartsWith("en", StringComparison.OrdinalIgnoreCase) && (language.Length == 2 || language[2] == '-'))
+            return english;
+        if (!_translations.TryGetValue(language, out var messages))
+            _translations[language] = messages = Translations(language);
+        return messages.GetValueOrDefault(english, english);
+    }
+
+    /// <summary>The layout's name in <paramref name="language"/> (English when null), or its xkb name when xkb does not know it.</summary>
+    public string Describe(KeyboardLayout layout, string? language = null) =>
+        Find(layout) is { } entry ? Name(entry.Description, language ?? "") : layout.ToString();
 
     /// <summary>The chip's letters: <c>EN</c>, <c>JA</c>.</summary>
     public string Short(KeyboardLayout layout)
