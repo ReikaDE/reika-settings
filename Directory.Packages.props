@@ -9,7 +9,7 @@
     <PackageVersion Include="Avalonia.Skia" Version="12.2.1" />
     <PackageVersion Include="Avalonia.HarfBuzz" Version="12.2.1" />
     <!-- Replaces Avalonia.Wayland (and Avalonia.Desktop); built from ReikaDE/Avalonia. -->
-    <PackageVersion Include="ReikaDE.Avalonia.Wayland" Version="12.2.1-reika.5" />
+    <PackageVersion Include="ReikaDE.Avalonia.Wayland" Version="12.2.1-reika.6" />
     <PackageVersion Include="NWayland" Version="0.11.0" />
     <PackageVersion Include="NWayland.Generator" Version="0.11.0" />
     <PackageVersion Include="Tmds.DBus.Protocol" Version="0.94.1" />
