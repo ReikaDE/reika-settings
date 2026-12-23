@@ -44,7 +44,7 @@ public sealed class AppTests : IDisposable
     /// <summary>A socket that is never there: no audio server, no system bus.</summary>
     const string Nowhere = "/nonexistent/reika-settings-tests";
 
-    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null, string? audio = null, string? power = null, string? time = null, string xkbLanguage = "en-US")
+    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null, string? audio = null, string? power = null, string? time = null, string? network = null, string xkbLanguage = "en-US")
     {
         var xdg = new XdgEnvironment { DataHome = Path.Combine(_folder.Root, "data"), DataDirs = [], Home = _folder.Root };
         return new SettingsContext(_folder.Comp(), _folder.Shell(), xdg)
@@ -54,6 +54,7 @@ public sealed class AppTests : IDisposable
             Audio = () => new Reika.Services.Audio.AudioMixer(SynchronizationContext.Current, "Reika Settings tests", audio ?? "unix:" + Nowhere),
             Power = () => new Reika.Services.Power.PowerService(power ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Time = () => new Reika.Services.Time.TimeService(time ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
+            Network = () => new Reika.Services.Network.NetworkService(network ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Sys = Path.Combine(_folder.Root, "sys"),
             Xkb = new(KeyboardTests.SampleCatalog()),
             XkbLanguage = () => xkbLanguage,
@@ -691,6 +692,131 @@ public sealed class AppTests : IDisposable
     [InlineData(0.1, 13)]
     [InlineData(1, 20)]
     public void TheMeterIsInDecibels(double peak, int lit) => Assert.Equal(lit, SoundPage.Lit(peak));
+
+    [Fact]
+    public async Task TheNetworkPageChangesSavedNetworks()
+    {
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        await using var bus = await PrivateBus.StartAsync();
+        using var standIns = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await standIns.ConnectAsync();
+        var network = await NetworkStandIn.StartAsync(standIns, bus.Address);
+        bool? Automatic(string name) => network.Manager.SavedSettings().Single(s => s["connection"]["id"].GetString() == name)["connection"]
+            .TryGetValue("autoconnect", out var on) ? on.GetBool() : null;
+        await Run(() =>
+        {
+            using var context = Context(network: bus.Address);
+            var window = new SettingsWindow(context, Program.Pages(context), "network");
+            window.Show();
+            var view = window.Current.View;
+            var list = Named<ListBox>(view, "Networks");
+            var name = Named<TextBlock>(view, "NetworkName");
+            var automatic = Named<ToggleSwitch>(view, "ConnectAutomatically");
+            var problem = Named<TextBlock>(view, "NetworkProblem");
+            var forget = Named<Button>(view, "Forget");
+            void Choose(string wanted)
+            {
+                for (var i = 0; i < list.ItemCount && name.Text != wanted; i++)
+                    list.SelectedIndex = i;
+                Assert.Equal(wanted, name.Text);
+            }
+            string? Value(string detail) => Named<StackPanel>(view, detail) is { IsVisible: true } shown
+                ? shown.Children.OfType<SelectableTextBlock>().Single().Text : null;
+
+            // The connected one first, with its addresses.
+            Until(() => list.ItemCount == 3, "the networks");
+            Assert.Equal("Chiba-Net", name.Text);
+            Assert.Equal("Connected", Named<TextBlock>(view, "NetworkStatus").Text);
+            Assert.Equal("10.0.0.7/24\n2001:db8::7/64", Value("Addresses"));
+            Assert.Equal("10.0.0.1", Value("Gateways"));
+            Assert.Equal("10.0.0.1\n10.0.0.2", Value("NameServers"));
+            Assert.Equal("wlan0", Value("Adapter"));
+            Assert.Equal("02:00:00:00:00:02", Value("HardwareAddress"));
+            Assert.True(automatic.IsChecked);
+
+            // Another one has none of these.
+            Choose("Neon Free");
+            Assert.Equal("Not connected", Named<TextBlock>(view, "NetworkStatus").Text);
+            Assert.Equal("Open: no password", Named<TextBlock>(view, "NetworkSecurity").Text);
+            Assert.Null(Value("Addresses"));
+            automatic.IsChecked = false;
+            Until(() => Automatic("Neon Free") == false, "not by itself");
+            Settle();
+            Assert.False(automatic.IsChecked);
+            Assert.Null(Automatic("Chiba-Net"));
+
+            // Refused: what is in effect, and that it did not work.
+            network.Refuse = true;
+            Until(() =>
+            {
+                if (problem.IsVisible)
+                    return true;
+                // Ignored while the change before it is not heard back yet.
+                automatic.IsChecked = true;
+                return false;
+            }, "the refusal");
+            Assert.False(automatic.IsChecked);
+            Assert.Equal("The change did not work.", problem.Text);
+            network.Refuse = false;
+            Choose("Chiba-Net");
+            Assert.False(problem.IsVisible);
+
+            // Forgetting asks first, and Cancel keeps it.
+            var layer = Named<Panel>(window, "Dialog");
+            Choose("Neon Free");
+            Click(forget);
+            Click(Action(Named<DialogCard>(layer, "ForgetDialog"), "KeepNetwork"));
+            Assert.False(layer.IsVisible);
+            Assert.DoesNotContain("Delete", network.Manager.Calls());
+            Click(forget);
+            Click(Action(Named<DialogCard>(layer, "ForgetDialog"), "ForgetNetwork"));
+            Until(() => list.ItemCount == 2, "it is gone");
+            Assert.Equal("Chiba-Net", name.Text);
+            Assert.DoesNotContain(network.Manager.SavedSettings(), s => s["connection"]["id"].GetString() == "Neon Free");
+
+            // A cable, plugged in now: the chosen one stays, and a cable's
+            // connection is not forgotten here.
+            network.Manager.PlugIn();
+            Until(() => list.ItemCount == 3, "the cable");
+            Assert.Equal("Chiba-Net", name.Text);
+            Choose("Wired connection 1");
+            Until(() => Value("Adapter") == "enp1s0", "the cable's adapter");
+            Assert.False(forget.IsVisible);
+            Assert.True(automatic.IsVisible);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public async Task WithoutSavedNetworksTheNetworkPageSaysSo()
+    {
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        await using var bus = await PrivateBus.StartAsync();
+        using var standIns = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await standIns.ConnectAsync();
+        await NetworkStandIn.StartAsync(standIns, bus.Address, networks: false);
+        await Run(() =>
+        {
+            using var context = Context(network: bus.Address);
+            var page = new NetworkPage(context);
+            var note = Named<TextBlock>(page.View, "NetworkNote");
+            Until(() => note.IsVisible, "the note");
+            Assert.StartsWith("No saved networks yet.", note.Text, StringComparison.Ordinal);
+            page.Closing();
+        });
+    }
+
+    [Fact]
+    public Task WithoutNetworkManagerTheNetworkPageSaysSo() => Run(() =>
+    {
+        using var context = Context();
+        var page = new NetworkPage(context);
+        var note = Named<TextBlock>(page.View, "NetworkNote");
+        Until(() => note.IsVisible, "the note");
+        Assert.StartsWith("NetworkManager is not running", note.Text, StringComparison.Ordinal);
+        Assert.False(page.HasFooter);
+        page.Closing();
+    });
 
     [Fact]
     public async Task TheDateAndTimePageSetsTheComputersClock()

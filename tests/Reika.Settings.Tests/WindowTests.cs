@@ -48,6 +48,8 @@ public sealed class WindowTests
         { "region", "smog", "ja-JP", "1920x1200*1.5" },
         { "datetime", "night", "en-US", "1280x800" },
         { "datetime", "smog", "ja-JP", "1920x1200*1.5" },
+        { "network", "night", "en-US", "1280x800" },
+        { "network", "smog", "ja-JP", "1920x1200*1.5" },
     };
 
     /// <summary>The compositor's settings for the tests: the app may arrange displays, as Reika's session allows.</summary>
@@ -84,8 +86,8 @@ public sealed class WindowTests
             audio.Pactl("load-module", "module-null-sink", "sink_name=other_out", "sink_properties=device.description=Headphones");
             audio.Pactl("set-sink-volume", "test_out", "60%", "75%");
         }
-        await using var bus = page is "power" or "datetime" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
-        using var standIns = bus is null ? null : page == "power" ? await Laptop(bus.Address) : (await Clock(bus.Address)).Connection;
+        await using var bus = page is "power" or "datetime" or "network" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
+        using var standIns = bus is null ? null : await StandIns(page, bus.Address);
         string[] services = [.. audio is null ? [] : new[] { "--audio-server", audio.Server }, .. bus is null ? [] : new[] { "--power-bus", bus.Address }];
         var (app, output_) = Start(comp, ["--session-bus", "none", "--page", page, "--theme", theme, "--language", language, .. services]);
         try
@@ -105,7 +107,7 @@ public sealed class WindowTests
         }
     }
 
-    public static TheoryData<string> Pages => ["appearance", "input", "displays", "panel", "windows", "sound", "power", "region", "datetime"];
+    public static TheoryData<string> Pages => ["appearance", "input", "displays", "panel", "windows", "sound", "power", "region", "datetime", "network"];
 
     /// <summary>
     /// Every text of the page in the pseudo-locale: translated (accented, in
@@ -124,8 +126,8 @@ public sealed class WindowTests
         await using var audio = page == "sound" && PrivateAudio.Available ? await PrivateAudio.StartAsync() : null;
         if (audio is not null)
             await audio.AddDevicesAsync();
-        await using var bus = page is "power" or "datetime" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
-        using var standIns = bus is null ? null : page == "power" ? await Laptop(bus.Address) : (await Clock(bus.Address)).Connection;
+        await using var bus = page is "power" or "datetime" or "network" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
+        using var standIns = bus is null ? null : await StandIns(page, bus.Address);
         string[] services = [.. audio is null ? [] : new[] { "--audio-server", audio.Server }, .. bus is null ? [] : new[] { "--power-bus", bus.Address }];
         // The pseudo-locale, or another language for its list of texts.
         var language = Environment.GetEnvironmentVariable("REIKA_SHOTS_LANGUAGE") is { Length: > 0 } other ? other : "qps-ploc";
@@ -223,8 +225,77 @@ public sealed class WindowTests
         }
     }
 
-    // The search field, the nine pages, the switch, and Change.
-    const int Tabs = 12;
+    // The search field, the ten pages, the switch, and Change.
+    const int Tabs = 13;
+
+    /// <summary>
+    /// With the keyboard: another network, joining it by itself, and
+    /// forgetting it, which asks first.
+    /// </summary>
+    [Theory]
+    [InlineData("en-US", "night", "1280x800")]
+    [InlineData("ja-JP", "smog", "1920x1200*1.5")]
+    [InlineData("qps-ploc", "night", "1280x800")]
+    public async Task ANetworkIsForgotten(string language, string theme, string output)
+    {
+        var program = HeadlessCompositor.Program;
+        Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
+        string Shot(string name) => shots is null ? "" : $"screenshot {Path.Combine(shots, $"network-{language}-{name}.png")}";
+        await using var bus = await PrivateBus.StartAsync();
+        using var connection = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await connection.ConnectAsync();
+        var network = await NetworkStandIn.StartAsync(connection, bus.Address);
+        // The search field and the ten pages, then the list, the switch,
+        // and Forget; in the question, Cancel, then Forget.
+        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
+            wait-windows 1 30000
+            wait 3000
+            {string.Join("\n", Enumerable.Repeat("key tab\nwait 100", 12))}
+            key down
+            wait 500
+            {Shot("chosen")}
+            key tab
+            key space
+            wait 800
+            key tab
+            wait 200
+            {Shot("switched")}
+            key enter
+            wait 1000
+            {Shot("question")}
+            key tab
+            wait 100
+            key enter
+            wait 1000
+            {Shot("forgotten")}
+            wait 60000
+            """, settings: Settings);
+        var (app, said) = Start(comp, ["--session-bus", "none", "--page", "network", "--theme", theme, "--language", language, "--power-bus", bus.Address],
+            new Dictionary<string, string> { [Reika.UI.TextAudit.Variable] = "1" });
+        try
+        {
+            await WaitFor(said, app, l => l == "page network: connect automatically off: Done");
+            await WaitFor(said, app, l => l == "page network: forget: Done");
+            await Task.Delay(2500, TestContext.Current.CancellationToken);
+            Assert.Equal(2, network.Manager.SavedSettings().Length);
+            // The connected one stays.
+            Assert.Contains(network.Manager.SavedSettings(), s => s["connection"]["id"].GetString() == "Chiba-Net");
+            lock (said)
+            {
+                Assert.DoesNotContain(said, l => l.StartsWith("text: cut ", StringComparison.Ordinal));
+                if (language == "qps-ploc")
+                    Assert.DoesNotContain(said, l => l.StartsWith("text: plain ", StringComparison.Ordinal));
+                // Networks' names are only on the screen.
+                Assert.DoesNotContain(said, l => l.Contains("Chiba-Net", StringComparison.Ordinal) && !l.StartsWith("text: ", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            Stop(app);
+        }
+    }
 
     /// <summary>
     /// A click on Smog writes the compositor's file, which the compositor and
@@ -518,6 +589,19 @@ public sealed class WindowTests
         connection.AddMethodHandler(new ProfilesStandIn(connection));
         await connection.RequestNameAsync("org.freedesktop.UPower");
         await connection.RequestNameAsync("net.hadess.PowerProfiles");
+        return connection;
+    }
+
+    /// <summary>What a page needs of the system.</summary>
+    static async Task<Tmds.DBus.Protocol.DBusConnection> StandIns(string page, string address)
+    {
+        if (page == "power")
+            return await Laptop(address);
+        if (page == "datetime")
+            return (await Clock(address)).Connection;
+        var connection = new Tmds.DBus.Protocol.DBusConnection(address);
+        await connection.ConnectAsync();
+        await NetworkStandIn.StartAsync(connection, address);
         return connection;
     }
 

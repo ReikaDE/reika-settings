@@ -33,6 +33,7 @@ page-windows = Window behavior
 page-sound = Sound
 page-input = Input devices
 page-region = Region & language
+page-network = Network
 page-datetime = Date & time
 page-power = Power
 

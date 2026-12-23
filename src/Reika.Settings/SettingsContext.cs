@@ -3,6 +3,7 @@
 
 using Reika.Desktop;
 using Reika.Services.Audio;
+using Reika.Services.Network;
 using Reika.Services.Power;
 using Reika.Services.Time;
 using Reika.Settings.Files;
@@ -57,6 +58,12 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
 
     /// <summary>systemd's timedated, for the Date &amp; time page.</summary>
     public Func<TimeService> Time { get; init; } = () => new TimeService(context: SynchronizationContext.Current);
+
+    /// <summary>How long a change of a network may take: NetworkManager may ask for an administrator's password first.</summary>
+    public static readonly TimeSpan NetworkPatience = TimeSpan.FromMinutes(2);
+
+    /// <summary>NetworkManager, for the Network page.</summary>
+    public Func<NetworkService> Network { get; init; } = () => new NetworkService(context: SynchronizationContext.Current, callTimeout: NetworkPatience);
 
     /// <summary>The time zone database, whose table has each zone's country.</summary>
     public string ZoneInfo { get; init; } = "/usr/share/zoneinfo";

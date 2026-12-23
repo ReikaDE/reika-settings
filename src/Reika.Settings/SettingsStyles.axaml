@@ -77,8 +77,8 @@
         <Setter Property="EdgeThickness" Value="2" />
       </Style>
     </ControlTheme>
-    <!-- A row of the time zones' list, as a Select's. -->
-    <ControlTheme x:Key="Reika.Settings.ZoneRow" TargetType="ListBoxItem">
+    <!-- A row of a list (time zones, networks), as a Select's. -->
+    <ControlTheme x:Key="Reika.Settings.ListRow" TargetType="ListBoxItem">
       <Setter Property="Foreground" Value="{DynamicResource Reika.Brush.Ink}" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Padding" Value="12,7" />

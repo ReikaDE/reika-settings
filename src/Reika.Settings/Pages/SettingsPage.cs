@@ -61,6 +61,9 @@ abstract class SettingsPage
     /// <summary>The footer of a page that does not apply right away.</summary>
     public virtual Control? Footer => null;
 
+    /// <summary>Whether the page has a footer; not where there is nothing to say or reset.</summary>
+    public virtual bool HasFooter => true;
+
     /// <summary>The files the page writes.</summary>
     public abstract IReadOnlyList<SettingsSource> Sources { get; }
 

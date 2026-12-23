@@ -306,6 +306,11 @@ sealed class SettingsWindow : Window
 
     void ShowFooter()
     {
+        if (!_page.HasFooter)
+        {
+            _footer.IsVisible = false;
+            return;
+        }
         if (_page.Footer is { } own)
         {
             if (own.Parent is Border parent && parent != _footer)

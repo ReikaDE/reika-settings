@@ -77,7 +77,7 @@ public static class Program
 
     /// <summary>Every page, in the sidebar's order within its group.</summary>
     internal static IReadOnlyList<SettingsPage> Pages(SettingsContext context) => [
-        new AppearancePage(context), new PanelPage(context), new WindowsPage(context), new DisplaysPage(context), new SoundPage(context), new InputPage(context), new PowerPage(context), new RegionPage(context), new DateTimePage(context),
+        new AppearancePage(context), new PanelPage(context), new WindowsPage(context), new DisplaysPage(context), new SoundPage(context), new InputPage(context), new PowerPage(context), new NetworkPage(context), new RegionPage(context), new DateTimePage(context),
     ];
 }
 
@@ -101,6 +101,7 @@ sealed class App : Application
             {
                 Audio = () => new Reika.Services.Audio.AudioMixer(SynchronizationContext.Current, "Reika Settings", Program.AudioServer),
                 Power = () => new Reika.Services.Power.PowerService(Program.PowerBus, SynchronizationContext.Current),
+                Network = () => new Reika.Services.Network.NetworkService(Program.PowerBus, SynchronizationContext.Current, SettingsContext.NetworkPatience),
                 Time = () => new Reika.Services.Time.TimeService(Program.PowerBus, SynchronizationContext.Current),
             };
             var window = new SettingsWindow(_context, Program.Pages(_context), Program.FirstPage);

@@ -39,7 +39,7 @@ sealed class ZoneDialog
         _search.Bind(TextBox.PlaceholderTextProperty, L.Observe(() => Strings.DatetimeChooseSearch));
         _search.TextChanged += (_, _) => Show();
         _list.ItemTemplate = new FuncDataTemplate<ZoneChoice>((zone, _) => zone is null ? null : Row(zone));
-        _list.Res(ItemsControl.ItemContainerThemeProperty, "Reika.Settings.ZoneRow");
+        _list.Res(ItemsControl.ItemContainerThemeProperty, "Reika.Settings.ListRow");
         _list.Res(ListBox.BackgroundProperty, "Reika.Brush.Surface300");
         AutomationProperties.SetName(_list, Strings.DatetimeChoose);
         _list.SelectionChanged += (_, _) => _set.IsEnabled = Chosen is not null;
