@@ -4,6 +4,7 @@
 using Reika.Desktop;
 using Reika.Services.Audio;
 using Reika.Services.Power;
+using Reika.Services.Time;
 using Reika.Settings.Files;
 
 namespace Reika.Settings;
@@ -53,6 +54,12 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
 
     /// <summary>UPower, power-profiles-daemon, and logind, for the Power page.</summary>
     public Func<PowerService> Power { get; init; } = () => new PowerService(context: SynchronizationContext.Current);
+
+    /// <summary>systemd's timedated, for the Date &amp; time page.</summary>
+    public Func<TimeService> Time { get; init; } = () => new TimeService(context: SynchronizationContext.Current);
+
+    /// <summary>The time zone database, whose table has each zone's country.</summary>
+    public string ZoneInfo { get; init; } = "/usr/share/zoneinfo";
 
     /// <summary>sysfs, where the Power page reads what sleep this computer has.</summary>
     public string Sys { get; init; } = "/sys";

@@ -17,7 +17,10 @@ hand.
 
 The Sound page is the exception: the audio server keeps its own settings,
 and the page changes them there. The power profile and the charge limit
-are the system's, through power-profiles-daemon and UPower.
+are the system's, through power-profiles-daemon and UPower. The time zone
+and network time are the computer's, through systemd's `timedated`; changing
+them asks for an administrator's password. Reika's clocks follow a new time
+zone at once; other programs may need to be started again.
 
 Only the key that changes is written. Comments, the order of keys, and keys
 the app does not know stay as they were. A file with a mistake is never
@@ -37,6 +40,7 @@ from your files, so the built-in values apply again.
 | Input devices | `input` | Keyboard layouts and the key that switches them, key repeat; mouse and touchpad |
 | Power | `power` | Power profile; when the screen turns off and the computer sleeps, plugged in and on battery; the power button; closing the lid; the battery's charge limit |
 | Region & language | `region` | Language and formats (installed locales only; at the next login, with Log out); 24-hour time and the calendar's first day; the forms of Han characters in text without a language |
+| Date & time | `datetime` | Network time; the time zone, searched by city or country |
 
 Keyboard layouts come from xkb's list (`evdev.xml`). Until the first change,
 the page shows the system's keyboard, which the compositor uses while its
@@ -73,7 +77,7 @@ session bus, and a second start asks the first to open its page:
 `org.reika.Settings.Open(s page)` at `/org/reika/Settings`.
 
 The pages' IDs: `appearance`, `panel`, `windows`, `displays`, `sound`,
-`input`, `power`, `region`. Reika's shell opens them from its applets and
+`input`, `power`, `region`, `datetime`. Reika's shell opens them from its applets and
 menus.
 
 `--theme ID` and `--language TAG` override the settings for this window;

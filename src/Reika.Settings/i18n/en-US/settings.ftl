@@ -33,6 +33,7 @@ page-windows = Window behavior
 page-sound = Sound
 page-input = Input devices
 page-region = Region & language
+page-datetime = Date & time
 page-power = Power
 
 # A switch whose field label already names the setting.

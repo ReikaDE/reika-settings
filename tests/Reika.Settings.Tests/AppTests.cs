@@ -44,7 +44,7 @@ public sealed class AppTests : IDisposable
     /// <summary>A socket that is never there: no audio server, no system bus.</summary>
     const string Nowhere = "/nonexistent/reika-settings-tests";
 
-    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null, string? audio = null, string? power = null, string xkbLanguage = "en-US")
+    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null, string? audio = null, string? power = null, string? time = null, string xkbLanguage = "en-US")
     {
         var xdg = new XdgEnvironment { DataHome = Path.Combine(_folder.Root, "data"), DataDirs = [], Home = _folder.Root };
         return new SettingsContext(_folder.Comp(), _folder.Shell(), xdg)
@@ -53,6 +53,7 @@ public sealed class AppTests : IDisposable
             // Never the session's audio server or the system bus.
             Audio = () => new Reika.Services.Audio.AudioMixer(SynchronizationContext.Current, "Reika Settings tests", audio ?? "unix:" + Nowhere),
             Power = () => new Reika.Services.Power.PowerService(power ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
+            Time = () => new Reika.Services.Time.TimeService(time ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Sys = Path.Combine(_folder.Root, "sys"),
             Xkb = new(KeyboardTests.SampleCatalog()),
             XkbLanguage = () => xkbLanguage,
@@ -690,6 +691,87 @@ public sealed class AppTests : IDisposable
     [InlineData(0.1, 13)]
     [InlineData(1, 20)]
     public void TheMeterIsInDecibels(double peak, int lit) => Assert.Equal(lit, SoundPage.Lit(peak));
+
+    [Fact]
+    public async Task TheDateAndTimePageSetsTheComputersClock()
+    {
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        await using var bus = await PrivateBus.StartAsync();
+        using var standIns = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await standIns.ConnectAsync();
+        var time = await ClockStandIn.StartAsync(standIns);
+        await Run(() =>
+        {
+            using var context = Context(time: bus.Address);
+            var window = new SettingsWindow(context, Program.Pages(context), "datetime");
+            window.Show();
+            var view = window.Current.View;
+            var zone = Named<TextBlock>(view, "Zone");
+            var automatic = Named<ToggleSwitch>(view, "NetworkTime");
+            var problem = Named<TextBlock>(view, "TimeProblem");
+            Until(() => zone.Text?.StartsWith("New York · UTC\u22120", StringComparison.Ordinal) == true, "the zone");
+            Assert.True(automatic.IsChecked);
+            Assert.Equal("The clock is set from the network.", Named<TextBlock>(view, "Synchronized").Text);
+
+            // Network time, with the administrator's prompt.
+            automatic.IsChecked = false;
+            Until(() => !time.NetworkTime && automatic.IsEnabled, "network time off");
+            Assert.True(time.Interactive);
+            Assert.False(automatic.IsChecked);
+            Assert.False(problem.IsVisible);
+
+            // The prompt canceled: what is in effect, and why.
+            time.Refuse = "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired";
+            automatic.IsChecked = true;
+            Until(() => automatic.IsEnabled, "the refusal");
+            Assert.False(automatic.IsChecked);
+            Assert.True(problem.IsVisible);
+            Assert.Equal("Not changed: the password was not given.", problem.Text);
+            time.Refuse = null;
+
+            // The time zone, searched.
+            var layer = Named<Panel>(window, "Dialog");
+            Click(Named<Button>(view, "ChangeZone"));
+            var list = Named<ListBox>(layer, "Zones");
+            Until(() => list.ItemCount > 100, "the zones");
+            Assert.Equal("America/New_York", ((ZoneChoice)list.SelectedItem!).Id);
+            Named<TextBox>(layer, "ZoneSearch").Text = "nowhere at all";
+            Until(() => Named<TextBlock>(layer, "NoZones").IsVisible, "nothing found");
+            Assert.False(Action(Named<DialogCard>(layer, "ZoneDialog"), "SetZone").IsEnabled);
+            Named<TextBox>(layer, "ZoneSearch").Text = "japan";
+            Until(() => (list.SelectedItem as ZoneChoice)?.Id == "Asia/Tokyo", "Tokyo");
+            Click(Action(Named<DialogCard>(layer, "ZoneDialog"), "SetZone"));
+            Assert.False(layer.IsVisible);
+            Until(() => zone.Text == "Tokyo · UTC+09:00", "the new zone");
+            Assert.Equal("Asia/Tokyo", time.Zone);
+            Assert.False(problem.IsVisible);
+
+            // Canceled: nothing is asked for.
+            Click(Named<Button>(view, "ChangeZone"));
+            Click(Action(Named<DialogCard>(layer, "ZoneDialog"), "CancelZone"));
+            Assert.False(layer.IsVisible);
+            Assert.Equal("Asia/Tokyo", time.Zone);
+
+            // Changed by another program.
+            time.Zone = "Asia/Kathmandu";
+            time.Changed();
+            Until(() => zone.Text == "Kathmandu · UTC+05:45", "the other program's zone");
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public Task WithoutTimedatedTheDateAndTimePageSaysSo() => Run(() =>
+    {
+        using var context = Context();
+        var page = new DateTimePage(context);
+        var view = page.View;
+        var note = Named<TextBlock>(view, "NoTimeService");
+        Until(() => note.IsVisible, "the note");
+        Assert.False(Named<ToggleSwitch>(view, "NetworkTime").IsEffectivelyVisible);
+        Assert.NotEmpty(Named<TextBlock>(view, "TimeNow").Text!);
+        page.Closing();
+    });
 
     [Fact]
     public async Task ThePowerPageWritesTheSessionsAndTheShellsFiles()

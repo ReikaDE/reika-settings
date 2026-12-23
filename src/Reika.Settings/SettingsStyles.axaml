@@ -77,5 +77,34 @@
         <Setter Property="EdgeThickness" Value="2" />
       </Style>
     </ControlTheme>
+    <!-- A row of the time zones' list, as a Select's. -->
+    <ControlTheme x:Key="Reika.Settings.ZoneRow" TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource Reika.Brush.Ink}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="FocusAdorner" Value="{StaticResource Reika.FocusRing.Inside}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <r:ChamferBorder Name="row" Background="{TemplateBinding Background}" Chamfer="0"
+                           AccentBrush="{DynamicResource Reika.Brush.Cyan}" AccentThickness="2"
+                           Padding="{TemplateBinding Padding}">
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="Stretch"
+                              TextElement.Foreground="{TemplateBinding Foreground}" />
+          </r:ChamferBorder>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Reika.Brush.Surface400}" />
+      </Style>
+      <Style Selector="^:selected">
+        <Setter Property="Background" Value="{DynamicResource Reika.Brush.CyanHaze}" />
+      </Style>
+      <Style Selector="^:selected /template/ r|ChamferBorder#row">
+        <Setter Property="AccentSide" Value="Left" />
+      </Style>
+    </ControlTheme>
   </Styles.Resources>
 </Styles>

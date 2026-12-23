@@ -46,6 +46,8 @@ public sealed class WindowTests
         { "power", "night", "ja-JP", "1920x1200*1.5" },
         { "region", "night", "en-US", "1280x800" },
         { "region", "smog", "ja-JP", "1920x1200*1.5" },
+        { "datetime", "night", "en-US", "1280x800" },
+        { "datetime", "smog", "ja-JP", "1920x1200*1.5" },
     };
 
     /// <summary>The compositor's settings for the tests: the app may arrange displays, as Reika's session allows.</summary>
@@ -82,8 +84,8 @@ public sealed class WindowTests
             audio.Pactl("load-module", "module-null-sink", "sink_name=other_out", "sink_properties=device.description=Headphones");
             audio.Pactl("set-sink-volume", "test_out", "60%", "75%");
         }
-        await using var bus = page == "power" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
-        using var standIns = bus is null ? null : await Laptop(bus.Address);
+        await using var bus = page is "power" or "datetime" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
+        using var standIns = bus is null ? null : page == "power" ? await Laptop(bus.Address) : (await Clock(bus.Address)).Connection;
         string[] services = [.. audio is null ? [] : new[] { "--audio-server", audio.Server }, .. bus is null ? [] : new[] { "--power-bus", bus.Address }];
         var (app, output_) = Start(comp, ["--session-bus", "none", "--page", page, "--theme", theme, "--language", language, .. services]);
         try
@@ -103,7 +105,7 @@ public sealed class WindowTests
         }
     }
 
-    public static TheoryData<string> Pages => ["appearance", "input", "displays", "panel", "windows", "sound", "power", "region"];
+    public static TheoryData<string> Pages => ["appearance", "input", "displays", "panel", "windows", "sound", "power", "region", "datetime"];
 
     /// <summary>
     /// Every text of the page in the pseudo-locale: translated (accented, in
@@ -122,8 +124,8 @@ public sealed class WindowTests
         await using var audio = page == "sound" && PrivateAudio.Available ? await PrivateAudio.StartAsync() : null;
         if (audio is not null)
             await audio.AddDevicesAsync();
-        await using var bus = page == "power" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
-        using var standIns = bus is null ? null : await Laptop(bus.Address);
+        await using var bus = page is "power" or "datetime" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
+        using var standIns = bus is null ? null : page == "power" ? await Laptop(bus.Address) : (await Clock(bus.Address)).Connection;
         string[] services = [.. audio is null ? [] : new[] { "--audio-server", audio.Server }, .. bus is null ? [] : new[] { "--power-bus", bus.Address }];
         // The pseudo-locale, or another language for its list of texts.
         var language = Environment.GetEnvironmentVariable("REIKA_SHOTS_LANGUAGE") is { Length: > 0 } other ? other : "qps-ploc";
@@ -150,6 +152,79 @@ public sealed class WindowTests
             Stop(app);
         }
     }
+
+    /// <summary>
+    /// The time zone chosen with the keyboard: the page's clock is in it at
+    /// once. The app's own zone comes from a file of the test's, which the
+    /// stand-in replaces as timedated replaces <c>/etc/localtime</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("en-US", "night", "1280x800")]
+    [InlineData("ja-JP", "smog", "1920x1200*1.5")]
+    [InlineData("qps-ploc", "night", "1280x800")]
+    public async Task ATimeZoneIsChosenAndInEffect(string language, string theme, string output)
+    {
+        var program = HeadlessCompositor.Program;
+        Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        var folder = Directory.CreateTempSubdirectory("reika-settings-zone-").FullName;
+        var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : folder;
+        await using var bus = await PrivateBus.StartAsync();
+        var (connection, time) = await Clock(bus.Address);
+        using var _ = connection;
+        var local = Path.Combine(folder, "localtime");
+        void Use(string zone)
+        {
+            File.Delete(local);
+            File.CreateSymbolicLink(local, "/usr/share/zoneinfo/" + zone);
+        }
+        Use("America/New_York");
+        time.OnZone = Use;
+        // Tab to Change, then type "kath".
+        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
+            wait-windows 1 30000
+            wait 3000
+            KEYS
+            key enter
+            wait 2500
+            screenshot {Path.Combine(shots, $"zone-{language}-list.png")}
+            key 37
+            key 30
+            key 20
+            key 35
+            wait 800
+            screenshot {Path.Combine(shots, $"zone-{language}-found.png")}
+            key enter
+            wait 1200
+            screenshot {Path.Combine(shots, $"zone-{language}-set.png")}
+            wait 60000
+            """.Replace("KEYS", string.Join("\n", Enumerable.Repeat("key tab\nwait 100", Tabs)), StringComparison.Ordinal), settings: Settings);
+        var (app, said) = Start(comp, ["--session-bus", "none", "--page", "datetime", "--theme", theme, "--language", language, "--power-bus", bus.Address],
+            new Dictionary<string, string> { [Reika.UI.TextAudit.Variable] = "1", ["TZ"] = local });
+        try
+        {
+            await WaitFor(said, app, l => l == "page datetime: time zone: Done");
+            Assert.Equal("Asia/Kathmandu", time.Zone);
+            // Nepal is 45 minutes off every other clock of the test.
+            string Now(int minutes) => DateTime.UtcNow.AddMinutes(345 + minutes).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            await WaitFor(said, app, l => l.Contains(Now(0), StringComparison.Ordinal) || l.Contains(Now(-1), StringComparison.Ordinal));
+            await Task.Delay(2500, TestContext.Current.CancellationToken);
+            lock (said)
+            {
+                Assert.DoesNotContain(said, l => l.StartsWith("text: cut ", StringComparison.Ordinal));
+                if (language == "qps-ploc")
+                    Assert.DoesNotContain(said, l => l.StartsWith("text: plain ", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            Stop(app);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // The search field, the nine pages, the switch, and Change.
+    const int Tabs = 12;
 
     /// <summary>
     /// A click on Smog writes the compositor's file, which the compositor and
@@ -444,6 +519,14 @@ public sealed class WindowTests
         await connection.RequestNameAsync("org.freedesktop.UPower");
         await connection.RequestNameAsync("net.hadess.PowerProfiles");
         return connection;
+    }
+
+    /// <summary>A computer's time settings.</summary>
+    static async Task<(Tmds.DBus.Protocol.DBusConnection Connection, TimeStandIn Time)> Clock(string address)
+    {
+        var connection = new Tmds.DBus.Protocol.DBusConnection(address);
+        await connection.ConnectAsync();
+        return (connection, await ClockStandIn.StartAsync(connection));
     }
 
     static (Process Process, List<string> Output) Start(HeadlessCompositor comp, string program, string[] args, IReadOnlyDictionary<string, string>? environment = null)
