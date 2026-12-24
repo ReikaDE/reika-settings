@@ -6,6 +6,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using Reika.Desktop;
 using Reika.Services.Tests;
 using Reika.Settings.Files;
@@ -720,11 +722,21 @@ public sealed class AppTests : IDisposable
                     list.SelectedIndex = i;
                 Assert.Equal(wanted, name.Text);
             }
+            // Every row is on the screen, one below the other, and not only counted.
+            void Shown(params string[] wanted)
+            {
+                Settle();
+                var rows = list.GetVisualDescendants().OfType<ListBoxItem>().Where(r => r.IsEffectivelyVisible && r.Bounds.Height > 0)
+                    .OrderBy(r => r.Bounds.Y).ToList();
+                Assert.Equal(wanted, rows.Select(r => r.GetVisualDescendants().OfType<TextBlock>().First(t => t.FontWeight == FontWeight.SemiBold).Text));
+                Assert.Equal(rows.Count, rows.Select(r => r.Bounds.Y).Distinct().Count());
+            }
             string? Value(string detail) => Named<StackPanel>(view, detail) is { IsVisible: true } shown
                 ? shown.Children.OfType<SelectableTextBlock>().Single().Text : null;
 
             // The connected one first, with its addresses.
             Until(() => list.ItemCount == 3, "the networks");
+            Shown("Chiba-Net", "Jarre de Thé", "Neon Free");
             Assert.Equal("Chiba-Net", name.Text);
             Assert.Equal("Connected", Named<TextBlock>(view, "NetworkStatus").Text);
             Assert.Equal("10.0.0.7/24\n2001:db8::7/64", Value("Addresses"));
@@ -771,6 +783,7 @@ public sealed class AppTests : IDisposable
             Click(forget);
             Click(Action(Named<DialogCard>(layer, "ForgetDialog"), "ForgetNetwork"));
             Until(() => list.ItemCount == 2, "it is gone");
+            Shown("Chiba-Net", "Jarre de Thé");
             Assert.Equal("Chiba-Net", name.Text);
             Assert.DoesNotContain(network.Manager.SavedSettings(), s => s["connection"]["id"].GetString() == "Neon Free");
 
@@ -778,6 +791,7 @@ public sealed class AppTests : IDisposable
             // connection is not forgotten here.
             network.Manager.PlugIn();
             Until(() => list.ItemCount == 3, "the cable");
+            Shown("Wired connection 1", "Chiba-Net", "Jarre de Thé");
             Assert.Equal("Chiba-Net", name.Text);
             Choose("Wired connection 1");
             Until(() => Value("Adapter") == "enp1s0", "the cable's adapter");

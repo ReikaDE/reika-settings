@@ -4,6 +4,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -76,6 +77,9 @@ sealed class NetworkPage(SettingsContext context) : SettingsPage(context)
         _note = new TextBlock { Name = "NetworkNote", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
         _list = new ListBox { Name = "Networks", SelectionMode = SelectionMode.AlwaysSelected, MaxHeight = 420, VerticalAlignment = VerticalAlignment.Top };
         _list.Res(ListBox.BackgroundProperty, "Reika.Brush.Surface300");
+        // Not the virtualizing panel, a ListBox's own: it does not show a row
+        // again that was taken out and put back, as ShowList does.
+        _list.ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel());
         _list.Bind(AutomationProperties.NameProperty, L.Observe(() => Strings.NetworkSaved));
         _list.SelectionChanged += (_, _) =>
         {
