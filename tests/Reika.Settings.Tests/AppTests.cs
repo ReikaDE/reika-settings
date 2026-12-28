@@ -46,7 +46,7 @@ public sealed class AppTests : IDisposable
     /// <summary>A socket that is never there: no audio server, no system bus.</summary>
     const string Nowhere = "/nonexistent/reika-settings-tests";
 
-    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null, string? audio = null, string? power = null, string? time = null, string? network = null, string xkbLanguage = "en-US")
+    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null, string? audio = null, string? power = null, string? time = null, string? network = null, string? bluetooth = null, string xkbLanguage = "en-US")
     {
         var xdg = new XdgEnvironment { DataHome = Path.Combine(_folder.Root, "data"), DataDirs = [], Home = _folder.Root };
         return new SettingsContext(_folder.Comp(), _folder.Shell(), xdg)
@@ -57,6 +57,7 @@ public sealed class AppTests : IDisposable
             Power = () => new Reika.Services.Power.PowerService(power ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Time = () => new Reika.Services.Time.TimeService(time ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Network = () => new Reika.Services.Network.NetworkService(network ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
+            Bluetooth = radios => new Reika.Services.Bluetooth.BluetoothService(bluetooth ?? "unix:path=" + Nowhere, SynchronizationContext.Current, radios),
             Sys = Path.Combine(_folder.Root, "sys"),
             Xkb = new(KeyboardTests.SampleCatalog()),
             XkbLanguage = () => xkbLanguage,
@@ -842,6 +843,169 @@ public sealed class AppTests : IDisposable
         var note = Named<TextBlock>(page.View, "NetworkNote");
         Until(() => note.IsVisible, "the note");
         Assert.StartsWith("NetworkManager is not running", note.Text, StringComparison.Ordinal);
+        Assert.False(page.HasFooter);
+        page.Closing();
+    });
+
+    [Fact]
+    public async Task TheBluetoothPageManagesDevices()
+    {
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        await using var bus = await PrivateBus.StartAsync();
+        using var standIns = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await standIns.ConnectAsync();
+        var bluez = await BluetoothStandIn.StartAsync(standIns);
+        await Run(() =>
+        {
+            using var context = Context(bluetooth: bus.Address);
+            var window = new SettingsWindow(context, Program.Pages(context), "bluetooth");
+            window.Show();
+            var page = window.Current;
+            var view = page.View;
+            var power = Named<ToggleSwitch>(view, "BluetoothOn");
+            var visible = Named<ToggleSwitch>(view, "Visible");
+            var known = Named<StackPanel>(view, "Devices");
+            var nearby = Named<StackPanel>(view, "Nearby");
+            var add = Named<Button>(view, "AddDevice");
+            var layer = Named<Panel>(window, "Dialog");
+            string[] Names(Panel list) => [.. list.Children.Select(r => Named<TextBlock>(r, "DeviceName").Text!)];
+            BluetoothDeviceRow Row(string name) => known.Children.Concat(nearby.Children).OfType<BluetoothDeviceRow>()
+                .Single(r => Named<TextBlock>(r, "DeviceName").Text == name);
+            string? State(string name) => Named<TextBlock>(Row(name), "DeviceState").Text;
+            bool Has(string device, string button) => Row(device).GetLogicalDescendants().OfType<Button>().Any(b => b.Name == button);
+            void Press(string device, string button) => Click(Named<Button>(Row(device), button));
+
+            // The devices with what they are doing, and nothing nearby yet.
+            Until(() => known.Children.Count == 4, "the devices");
+            Assert.Equal(["Hosaka mouse", "Ono-Sendai deck", "Molly's phone", "Sense/Net buds"], Names(known));
+            Assert.True(power.IsChecked);
+            Assert.Equal("Visible as reika-01", visible.Content);
+            Assert.Equal("Connected", State("Hosaka mouse"));
+            Assert.Equal("Not connected", State("Molly's phone"));
+            Assert.Equal("12% · low", Named<TextBlock>(Row("Ono-Sendai deck"), "Battery").Text);
+            Assert.DoesNotContain("StartDiscovery", bluez.Calls());
+            Assert.Empty(nearby.Children);
+
+            // Connecting, and a phone that is not there.
+            Press("Sense/Net buds", "Connect");
+            Until(() => State("Sense/Net buds") == "Connected", "connected");
+            bluez.ConnectError = ("Failed", "br-connection-page-timeout");
+            Press("Molly's phone", "Connect");
+            Until(() => Has("Molly's phone", "TryAgain"), "the trouble");
+            Press("Molly's phone", "Cancel");
+            Settle();
+            Assert.Equal("Not connected", State("Molly's phone"));
+            bluez.ConnectError = null;
+
+            // Disconnecting headphones is done at once; a mouse asks first.
+            Press("Sense/Net buds", "Disconnect");
+            Until(() => State("Sense/Net buds") == "Not connected", "disconnected");
+            Press("Hosaka mouse", "Disconnect");
+            Click(Action(Named<DialogCard>(layer, "DisconnectDialog"), "Keep"));
+            Assert.False(layer.IsVisible);
+            Settle();
+            Assert.Equal("Connected", State("Hosaka mouse"));
+
+            // Forgetting asks, too.
+            Press("Sense/Net buds", "Forget");
+            Assert.DoesNotContain("RemoveDevice", bluez.Calls());
+            Click(Action(Named<DialogCard>(layer, "ForgetDialog"), "Confirm"));
+            Until(() => known.Children.Count == 3, "it is gone");
+
+            // Adding one: found, refused, then paired.
+            Click(add);
+            Until(() => nearby.Children.Count == 3, "what is nearby");
+            Assert.False(add.IsVisible);
+            Assert.True(Named<TextBlock>(view, "Searching").IsVisible);
+            Press("Case's phone", "Pair");
+            Until(() => Has("Case's phone", "Accept"), "the code");
+            Assert.Equal("000 042", Named<TextBlock>(Row("Case's phone"), "Code").Text);
+            Press("Case's phone", "Cancel");
+            Until(() => Has("Case's phone", "Pair"), "the refusal");
+            Press("Case's phone", "Pair");
+            Until(() => Has("Case's phone", "Accept"), "the code again");
+            Press("Case's phone", "Accept");
+            Until(() => Names(known).Contains("Case's phone"), "paired");
+            Until(() => State("Case's phone") == "Connected", "connected, too");
+
+            // Off asks because of the mouse and the keyboard.
+            power.IsChecked = false;
+            Settle();
+            Assert.True(power.IsChecked);
+            var question = Named<DialogCard>(layer, "TurnOffDialog");
+            Assert.Contains("Hosaka mouse", Text(question), StringComparison.Ordinal);
+            Assert.DoesNotContain(bluez.Calls(), c => c.StartsWith("Powered=", StringComparison.Ordinal));
+            Click(Action(question, "Confirm"));
+            Until(() => power is { IsChecked: false, IsEnabled: true }, "off");
+            Assert.StartsWith("Powered=false", bluez.Calls().Last(c => c.StartsWith("Powered=", StringComparison.Ordinal)), StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(known.Children);
+            Assert.Equal("Bluetooth is off. Turn it on to see your devices.", Named<TextBlock>(view, "NoDevices").Text);
+            Assert.False(visible.IsEnabled);
+            Assert.False(add.IsVisible);
+            // On does not ask.
+            power.IsChecked = true;
+            Until(() => power is { IsChecked: true, IsEnabled: true } && known.Children.Count == 4, "on");
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public async Task TheBluetoothPageIsVisibleAndAskedOnlyWhileItIsShown()
+    {
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        await using var bus = await PrivateBus.StartAsync();
+        using var standIns = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await standIns.ConnectAsync();
+        var bluez = await BluetoothStandIn.StartAsync(standIns, devices: false);
+        var phone = bluez.AddNearby("Case's phone", "phone", PairWith.Compare);
+        await Run(() =>
+        {
+            using var context = Context(bluetooth: bus.Address);
+            var window = new SettingsWindow(context, Program.Pages(context), "bluetooth");
+            window.Show();
+            var view = window.Current.View;
+            var visible = Named<ToggleSwitch>(view, "Visible");
+            var nearby = Named<StackPanel>(view, "Nearby");
+            string[] Visible() => [.. bluez.Calls().Where(c => c.StartsWith("Discoverable=", StringComparison.Ordinal)).Select(c => c.Split(' ')[0].ToLowerInvariant())];
+            Until(() => visible.IsEnabled && bluez.Calls().Contains("RequestDefaultAgent"), "ready");
+            Assert.Equal("No paired devices yet.", Named<TextBlock>(view, "NoDevices").Text);
+
+            visible.IsChecked = true;
+            Until(() => Visible().Length == 1, "visible");
+            Click(Named<Button>(view, "AddDevice"));
+            Until(() => nearby.Children.Count == 1, "the phone");
+
+            // It asks, and the user goes to another page: that is a no.
+            var asking = bluez.AskAsync(phone, PairWith.Compare, 482913);
+            Until(() => nearby.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == "482 913"), "its question");
+            window.Open("network");
+            Until(() => asking.IsCompleted, "the answer");
+            Assert.Equal("org.bluez.Error.Rejected", asking.Result);
+            Until(() => Visible().Length == 2 && bluez.Calls().Contains("StopDiscovery"), "all of it ended");
+            Assert.Equal(["discoverable=true", "discoverable=false"], Visible());
+            // Now nobody sees the question.
+            var refused = bluez.AskAsync(phone, PairWith.Compare);
+            Until(() => refused.IsCompleted, "the refusal");
+            Assert.Equal("org.bluez.Error.Rejected", refused.Result);
+
+            // Back on the page, and closing the window ends it as well.
+            window.Open("bluetooth");
+            Until(() => visible is { IsEnabled: true, IsChecked: false }, "not visible");
+            visible.IsChecked = true;
+            Until(() => Visible().Length == 3, "visible again");
+            window.Close();
+            Until(() => Visible().Length == 4, "not visible anymore");
+        });
+    }
+
+    [Fact]
+    public Task WithoutBlueZTheBluetoothPageSaysSo() => Run(() =>
+    {
+        using var context = Context();
+        var page = new BluetoothPage(context);
+        var note = Named<TextBlock>(page.View, "BluetoothNote");
+        Until(() => note.IsVisible, "the note");
+        Assert.StartsWith("Bluetooth is not available", note.Text, StringComparison.Ordinal);
         Assert.False(page.HasFooter);
         page.Closing();
     });

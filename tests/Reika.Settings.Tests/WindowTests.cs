@@ -50,6 +50,8 @@ public sealed class WindowTests
         { "datetime", "smog", "ja-JP", "1920x1200*1.5" },
         { "network", "night", "en-US", "1280x800" },
         { "network", "smog", "ja-JP", "1920x1200*1.5" },
+        { "bluetooth", "night", "en-US", "1280x800" },
+        { "bluetooth", "smog", "ja-JP", "1920x1200*1.5" },
     };
 
     /// <summary>The compositor's settings for the tests: the app may arrange displays, as Reika's session allows.</summary>
@@ -86,7 +88,7 @@ public sealed class WindowTests
             audio.Pactl("load-module", "module-null-sink", "sink_name=other_out", "sink_properties=device.description=Headphones");
             audio.Pactl("set-sink-volume", "test_out", "60%", "75%");
         }
-        await using var bus = page is "power" or "datetime" or "network" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
+        await using var bus = page is "power" or "datetime" or "network" or "bluetooth" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
         using var standIns = bus is null ? null : await StandIns(page, bus.Address);
         string[] services = [.. audio is null ? [] : new[] { "--audio-server", audio.Server }, .. bus is null ? [] : new[] { "--power-bus", bus.Address }];
         var (app, output_) = Start(comp, ["--session-bus", "none", "--page", page, "--theme", theme, "--language", language, .. services]);
@@ -107,7 +109,7 @@ public sealed class WindowTests
         }
     }
 
-    public static TheoryData<string> Pages => ["appearance", "input", "displays", "panel", "windows", "sound", "power", "region", "datetime", "network"];
+    public static TheoryData<string> Pages => ["appearance", "input", "displays", "panel", "windows", "sound", "power", "region", "datetime", "network", "bluetooth"];
 
     /// <summary>
     /// Every text of the page in the pseudo-locale: translated (accented, in
@@ -126,7 +128,7 @@ public sealed class WindowTests
         await using var audio = page == "sound" && PrivateAudio.Available ? await PrivateAudio.StartAsync() : null;
         if (audio is not null)
             await audio.AddDevicesAsync();
-        await using var bus = page is "power" or "datetime" or "network" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
+        await using var bus = page is "power" or "datetime" or "network" or "bluetooth" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
         using var standIns = bus is null ? null : await StandIns(page, bus.Address);
         string[] services = [.. audio is null ? [] : new[] { "--audio-server", audio.Server }, .. bus is null ? [] : new[] { "--power-bus", bus.Address }];
         // The pseudo-locale, or another language for its list of texts.
@@ -225,8 +227,8 @@ public sealed class WindowTests
         }
     }
 
-    // The search field, the ten pages, the switch, and Change.
-    const int Tabs = 13;
+    // The search field, the eleven pages, the switch, and Change.
+    const int Tabs = 14;
 
     /// <summary>
     /// With the keyboard: another network, joining it by itself, and
@@ -247,12 +249,12 @@ public sealed class WindowTests
         using var connection = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
         await connection.ConnectAsync();
         var network = await NetworkStandIn.StartAsync(connection, bus.Address);
-        // The search field and the ten pages, then the list, the switch,
+        // The search field and the eleven pages, then the list, the switch,
         // and Forget; in the question, Cancel, then Forget.
         using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
             wait-windows 1 30000
             wait 3000
-            {string.Join("\n", Enumerable.Repeat("key tab\nwait 100", 12))}
+            {string.Join("\n", Enumerable.Repeat("key tab\nwait 100", 13))}
             key down
             wait 500
             {Shot("chosen")}
@@ -289,6 +291,82 @@ public sealed class WindowTests
                     Assert.DoesNotContain(said, l => l.StartsWith("text: plain ", StringComparison.Ordinal));
                 // Networks' names are only on the screen.
                 Assert.DoesNotContain(said, l => l.Contains("Chiba-Net", StringComparison.Ordinal) && !l.StartsWith("text: ", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            Stop(app);
+        }
+    }
+
+    /// <summary>
+    /// With the keyboard: Bluetooth is turned off, which asks because of the
+    /// mouse and keyboard, and on; then a phone is found, and paired by
+    /// comparing codes.
+    /// </summary>
+    [Theory]
+    [InlineData("en-US", "night", "1280x800")]
+    [InlineData("ja-JP", "smog", "1920x1200*1.5")]
+    [InlineData("qps-ploc", "night", "1280x800")]
+    public async Task BluetoothIsTurnedOffAndADevicePaired(string language, string theme, string output)
+    {
+        var program = HeadlessCompositor.Program;
+        Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
+        string Shot(string name) => shots is null ? "" : $"screenshot {Path.Combine(shots, $"bluetooth-{language}-{name}.png")}";
+        static string Tab(int times, string key = "tab") => string.Join("\n", Enumerable.Repeat($"key {key}\nwait 100", times));
+        await using var bus = await PrivateBus.StartAsync();
+        using var connection = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await connection.ConnectAsync();
+        var bluez = await BluetoothStandIn.StartAsync(connection);
+        // The search field and the eleven pages, then the switch, which
+        // keeps the keyboard. From there Visible, two buttons for each of the
+        // four devices, and Add a device: it goes, and the first device that
+        // is found has the keyboard; the phone is the second.
+        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
+            wait-windows 1 30000
+            wait 3000
+            {Tab(13)}
+            key space
+            wait 800
+            {Shot("question")}
+            key tab
+            wait 100
+            key enter
+            wait 1500
+            {Shot("off")}
+            key space
+            wait 1500
+            {Tab(10)}
+            key enter
+            wait 1200
+            {Shot("found")}
+            key tab
+            wait 100
+            key enter
+            wait 1000
+            {Shot("compare")}
+            key enter
+            wait 1200
+            {Shot("paired")}
+            wait 60000
+            """, settings: Settings);
+        var (app, said) = Start(comp, ["--session-bus", "none", "--page", "bluetooth", "--theme", theme, "--language", language, "--power-bus", bus.Address],
+            new Dictionary<string, string> { [Reika.UI.TextAudit.Variable] = "1" });
+        try
+        {
+            await WaitFor(said, app, l => l == "page bluetooth: pair: Done");
+            Assert.Equal("yes", bluez.Answer);
+            await Task.Delay(2500, TestContext.Current.CancellationToken);
+            lock (said)
+            {
+                Assert.DoesNotContain(said, l => l.StartsWith("text: cut ", StringComparison.Ordinal));
+                if (language == "qps-ploc")
+                    Assert.DoesNotContain(said, l => l.StartsWith("text: plain ", StringComparison.Ordinal));
+                // Names and codes are only on the screen.
+                Assert.DoesNotContain(said, l => !l.StartsWith("text: ", StringComparison.Ordinal)
+                    && (l.Contains("Case", StringComparison.Ordinal) || l.Contains("02_00", StringComparison.Ordinal) || l.Contains("000042", StringComparison.Ordinal)));
             }
         }
         finally
@@ -601,7 +679,10 @@ public sealed class WindowTests
             return (await Clock(address)).Connection;
         var connection = new Tmds.DBus.Protocol.DBusConnection(address);
         await connection.ConnectAsync();
-        await NetworkStandIn.StartAsync(connection, address);
+        if (page == "bluetooth")
+            await BluetoothStandIn.StartAsync(connection);
+        else
+            await NetworkStandIn.StartAsync(connection, address);
         return connection;
     }
 

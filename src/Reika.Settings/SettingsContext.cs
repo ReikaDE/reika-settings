@@ -3,6 +3,7 @@
 
 using Reika.Desktop;
 using Reika.Services.Audio;
+using Reika.Services.Bluetooth;
 using Reika.Services.Network;
 using Reika.Services.Power;
 using Reika.Services.Time;
@@ -64,6 +65,16 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
 
     /// <summary>NetworkManager, for the Network page.</summary>
     public Func<NetworkService> Network { get; init; } = () => new NetworkService(context: SynchronizationContext.Current, callTimeout: NetworkPatience);
+
+    /// <summary>
+    /// The kernel's radio switch, for the Bluetooth page: with it, off lasts
+    /// over a restart. None unless it is given one, so that no test can turn
+    /// off the computer's radios.
+    /// </summary>
+    public Func<RadioSwitch?> Radios { get; init; } = () => null;
+
+    /// <summary>BlueZ, for the Bluetooth page.</summary>
+    public Func<RadioSwitch?, BluetoothService> Bluetooth { get; init; } = radios => new BluetoothService(context: SynchronizationContext.Current, radios: radios);
 
     /// <summary>The time zone database, whose table has each zone's country.</summary>
     public string ZoneInfo { get; init; } = "/usr/share/zoneinfo";
