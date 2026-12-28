@@ -29,6 +29,9 @@ static class Components
         animations = true
         tearing = true
 
+        [switcher]
+        minimized = true
+
         [keyboard]
         layout = ""
         variant = ""
@@ -73,6 +76,9 @@ static class Components
         grouping = "when-full"
         labels = true
         auto-hide = false
+
+        [switcher]
+        layout = "thumbnails"
 
         [desktop]
         wallpaper = ""

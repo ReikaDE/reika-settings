@@ -7,3 +7,11 @@ path = ["*.json", "*.toml", "*.lock", ".gitignore", ".editorconfig", "*.props", 
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 ReikaDE contributors"
 SPDX-License-Identifier = "CC0-1.0"
+
+# These have headers, too, but reuse misses them when the 2048th byte falls
+# inside a character that is not ASCII.
+[[annotations]]
+path = ["src/Reika.Settings/i18n/ja-JP/*.ftl"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 ReikaDE contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"

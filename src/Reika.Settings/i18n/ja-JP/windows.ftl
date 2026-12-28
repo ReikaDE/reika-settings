@@ -3,6 +3,15 @@
 
 # 設定 > ウィンドウの動作。
 
+windows-switcher-section = ウィンドウの切り替え
+windows-switcher-layout = 表示形式
+windows-switcher-thumbnails = サムネイル
+windows-switcher-icons = 大きいアイコン
+windows-switcher-list = リスト
+windows-switcher-layout-hint = Alt+Tab を押している間の表示です。Alt+` は現在のアプリのウィンドウだけを切り替えます。
+windows-switcher-minimized = ウィンドウ
+windows-switcher-minimized-on = 最小化したウィンドウも含める
+
 windows-title-section = タイトルバー
 windows-buttons = ボタン
 windows-buttons-all = 最小化、最大化、閉じる

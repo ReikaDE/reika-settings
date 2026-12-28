@@ -14,11 +14,13 @@ using L = Reika.Localization.Localization;
 namespace Reika.Settings.Pages;
 
 /// <summary>
-/// Window behavior: the title bar buttons of programs that draw their own
+/// Window behavior: the window switcher's layout (the shell's
+/// <c>[switcher] layout</c>) and whether it has minimized windows (the
+/// compositor's <c>[switcher] minimized</c>), the title bar buttons of programs that draw their own
 /// (the shell's <c>[titlebar] buttons</c>, which it gives to GTK through
 /// GSettings, M6 decision 6), the gaps between snapped windows, the
 /// desktops and their names, and tearing (the compositor's). Animations are
-/// Appearance's Reduce motion. The guide's task switcher, shortcuts, focus,
+/// Appearance's Reduce motion. The guide's shortcuts with "Try it", focus,
 /// titlebar double-click, and custom tiles wait for their features (M6,
 /// "Left out of M6").
 /// </summary>
@@ -30,6 +32,9 @@ sealed class WindowsPage(SettingsContext context) : SettingsPage(context)
     public override string Title => Strings.PageWindows;
     public override IReadOnlyList<SettingsSource> Sources => [Context.Comp, Context.Shell];
 
+    /// <summary>The switcher's layouts, as the shell's file writes them.</summary>
+    static readonly string[] Layouts = ["thumbnails", "icons", "list"];
+
     /// <summary>The title button choices offered, as the shell's file writes them.</summary>
     static readonly string[] Buttons = ["minimize,maximize,close", "minimize,close", "maximize,close", "close"];
 
@@ -39,6 +44,8 @@ sealed class WindowsPage(SettingsContext context) : SettingsPage(context)
     /// <summary>The gaps a switch turned on gives.</summary>
     const long DefaultGaps = 8;
 
+    Segmented _layout = null!;
+    ToggleSwitch _minimized = null!;
     ComboBox _buttons = null!;
     ToggleSwitch _gaps = null!;
     Segmented _count = null!;
@@ -49,6 +56,31 @@ sealed class WindowsPage(SettingsContext context) : SettingsPage(context)
 
     protected override Control Build()
     {
+        _layout = new Segmented { Name = "SwitcherLayout", AutoScrollToSelectedItem = false };
+        foreach (var text in (Func<string>[])[() => Strings.WindowsSwitcherThumbnails, () => Strings.WindowsSwitcherIcons, () => Strings.WindowsSwitcherList])
+        {
+            var item = new SegmentedItem();
+            item.Bind(ContentControl.ContentProperty, L.Observe(text));
+            _layout.Items.Add(item);
+        }
+        _layout.SelectionChanged += (_, _) =>
+        {
+            if (_refreshing || _layout.SelectedIndex < 0)
+                return;
+            var layout = Layouts[_layout.SelectedIndex];
+            Change($"switcher layout {layout}", () => Context.Shell.Set("switcher", "layout", ConfigEditor.String(layout)));
+        };
+
+        _minimized = new ToggleSwitch { Name = "SwitcherMinimized" };
+        _minimized.Bind(ContentControl.ContentProperty, L.Observe(() => Strings.WindowsSwitcherMinimizedOn));
+        _minimized.IsCheckedChanged += (_, _) =>
+        {
+            if (_refreshing)
+                return;
+            var on = _minimized.IsChecked == true;
+            Change($"switcher minimized {(on ? "on" : "off")}", () => Context.Comp.Set("switcher", "minimized", ConfigEditor.Bool(on)));
+        };
+
         _buttons = new ComboBox { Name = "TitleButtons", MinWidth = 280 };
         _buttons.SelectionChanged += (_, _) =>
         {
@@ -91,6 +123,9 @@ sealed class WindowsPage(SettingsContext context) : SettingsPage(context)
         {
             Children =
             {
+                Ui.Section(() => Strings.WindowsSwitcherSection,
+                    Setting(() => Strings.WindowsSwitcherLayout, Ui.Field(() => Strings.WindowsSwitcherLayout, _layout, () => Strings.WindowsSwitcherLayoutHint)),
+                    Setting(() => Strings.WindowsSwitcherMinimized, Ui.Field(() => Strings.WindowsSwitcherMinimized, _minimized))),
                 Ui.Section(() => Strings.WindowsTitleSection,
                     Setting(() => Strings.WindowsButtons, Ui.Field(() => Strings.WindowsButtons, _buttons, () => Strings.WindowsButtonsHint))),
                 Ui.Section(() => Strings.WindowsSnapSection,
@@ -111,6 +146,11 @@ sealed class WindowsPage(SettingsContext context) : SettingsPage(context)
         {
             var comp = Context.Comp;
             var shell = Context.Shell;
+
+            _layout.SelectedIndex = Array.IndexOf(Layouts, shell.Get("switcher.layout", Layouts[0]));
+            _layout.IsEnabled = shell.Writable;
+            _minimized.IsChecked = comp.Get("switcher.minimized", true);
+            _minimized.IsEnabled = comp.Writable;
 
             var buttons = shell.Get("titlebar.buttons", Buttons[0]);
             List<ComboBoxItem> items = [];
@@ -229,7 +269,7 @@ sealed class WindowsPage(SettingsContext context) : SettingsPage(context)
 
     public override void Defaults() => Change("defaults", () =>
     {
-        Context.Comp.Remove(("windows", "gaps"), ("windows", "tearing"), ("desktops", "count"), ("desktops", "names"));
-        Context.Shell.Remove(("titlebar", "buttons"));
+        Context.Comp.Remove(("switcher", "minimized"), ("windows", "gaps"), ("windows", "tearing"), ("desktops", "count"), ("desktops", "names"));
+        Context.Shell.Remove(("switcher", "layout"), ("titlebar", "buttons"));
     });
 }

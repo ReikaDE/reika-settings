@@ -35,7 +35,7 @@ from your files, so the built-in values apply again.
 | --- | --- | --- |
 | Appearance | `appearance` | Theme, wallpaper, icon theme, cursor theme and size, reduce motion |
 | Panel & taskbar | `panel` | Position, thickness, auto-hide, other screens' panels; grouping, labels, which windows the panel lists |
-| Window behavior | `windows` | Title bar buttons of GTK, Chromium, and Electron programs; gaps; desktops and their names; tearing |
+| Window behavior | `windows` | The window switcher: layout, minimized windows; title bar buttons of GTK, Chromium, and Electron programs; gaps; desktops and their names; tearing |
 | Displays | `displays` | Arrangement, resolution, refresh rate, scale, primary display, adaptive sync, color depth |
 | Sound | `sound` | Output device, volume, balance; microphone, its volume, and a level meter while the page is shown |
 | Input devices | `input` | Keyboard layouts and the key that switches them, key repeat; mouse and touchpad |

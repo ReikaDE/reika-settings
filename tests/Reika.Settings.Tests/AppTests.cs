@@ -463,6 +463,16 @@ public sealed class AppTests : IDisposable
         var page = new WindowsPage(context);
         var view = page.View;
 
+        // The switcher: its layout is the shell's, which windows it has the compositor's.
+        var layout = Named<Segmented>(view, "SwitcherLayout");
+        var minimized = Named<ToggleSwitch>(view, "SwitcherMinimized");
+        Assert.Equal(0, layout.SelectedIndex);
+        Assert.True(minimized.IsChecked);
+        layout.SelectedIndex = 2;
+        Assert.Contains("[switcher]\nlayout = \"list\"", ShellFile, StringComparison.Ordinal);
+        minimized.IsChecked = false;
+        Assert.Contains("[switcher]\nminimized = false", CompFile, StringComparison.Ordinal);
+
         // Title buttons go to the shell, the rest to the compositor.
         var buttons = Named<ComboBox>(view, "TitleButtons");
         Assert.Equal("minimize,maximize,close", ((ComboBoxItem)buttons.SelectedItem!).Tag);
@@ -501,6 +511,10 @@ public sealed class AppTests : IDisposable
         Assert.DoesNotContain("[desktops]\ncount", CompFile, StringComparison.Ordinal);
         Assert.DoesNotContain("names = [", CompFile, StringComparison.Ordinal);
         Assert.DoesNotContain("buttons", ShellFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("layout =", ShellFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("minimized", CompFile, StringComparison.Ordinal);
+        Assert.Equal(0, layout.SelectedIndex);
+        Assert.True(minimized.IsChecked);
         Assert.Equal(0, buttons.SelectedIndex);
     });
 

@@ -3,6 +3,16 @@
 
 # Settings > Window behavior.
 
+windows-switcher-section = Window switcher
+windows-switcher-layout = Layout
+windows-switcher-thumbnails = Thumbnails
+windows-switcher-icons = Large icons
+windows-switcher-list = Compact list
+# Alt+Tab and Alt+` are keys.
+windows-switcher-layout-hint = What appears while you hold Alt+Tab. Alt+` goes through the windows of the current app only.
+windows-switcher-minimized = Windows
+windows-switcher-minimized-on = Include minimized windows
+
 windows-title-section = Title bars
 windows-buttons = Buttons
 windows-buttons-all = Minimize, maximize, and close
