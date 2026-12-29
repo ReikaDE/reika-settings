@@ -380,7 +380,7 @@ public sealed class AppTests : IDisposable
         Assert.Null(dialog);
         Assert.Equal(1.5, page.Draft[0].Scale);
         Assert.False(Named<Button>(footer, "Apply").IsEnabled);
-        Assert.Equal("Changes take effect when you apply them.", Named<TextBlock>(footer, "DisplaysNote").Text);
+        Assert.Equal("Changes to the displays take effect when you apply them.", Named<TextBlock>(footer, "DisplaysNote").Text);
     });
 
     [Fact]
@@ -443,6 +443,52 @@ public sealed class AppTests : IDisposable
         Assert.True(Named<TextBlock>(view, "DisplayFixed").IsVisible);
         Named<DisplayArrangement>(view, "Arrangement").Selected = "HDMI-A-1";
         Assert.False(Named<Button>(view, "MakePrimary").IsEnabled);
+    });
+
+    [Fact]
+    public Task NightLightIsWrittenRightAway() => Run(() =>
+    {
+        using var context = Context(displays: new StandInDisplays(DisplayLayoutTests.TwoMonitors()));
+        var page = new DisplaysPage(context);
+        var view = page.View;
+        var on = Named<ToggleSwitch>(view, "NightLight");
+        var schedule = Named<Segmented>(view, "NightLightSchedule");
+        var slider = Named<Slider>(view, "NightLightTemperature");
+        var from = Named<ComboBox>(view, "NightLightFrom");
+        var times = (Control)from.Parent!.Parent!.Parent!;
+        Assert.Equal((false, 0, 4000), (on.IsChecked, schedule.SelectedIndex, slider.Value));
+        Assert.False(schedule.IsEnabled || slider.IsEnabled, "nothing to choose while it is off");
+        Assert.False(times.IsVisible);
+
+        on.IsChecked = true;
+        Assert.True(schedule.IsEnabled && slider.IsEnabled);
+        slider.Value = 3000;
+        Assert.DoesNotContain("temperature", CompFile, StringComparison.Ordinal);
+        page.Flush();
+        schedule.SelectedIndex = 1;
+        Assert.True(times.IsVisible);
+        Assert.Equal("20:00", ((ComboBoxItem)from.SelectedItem!).Content);
+        from.SelectedIndex = 43;
+        Assert.Equal("""
+            version = 1
+
+            [night-light]
+            enabled = true
+            temperature = 3000
+            schedule = "times"
+            from = "21:30"
+
+            """, CompFile);
+        Assert.False(Named<Button>(page.Footer!, "Apply").IsEnabled, "not part of the layout");
+
+        // A time by hand is listed, and the times follow the clock's setting.
+        context.Comp.Set("night-light", "to", "\"6:45\"");
+        context.Shell.Set("clock", "24-hour", "false");
+        page.Refresh();
+        var to = Named<ComboBox>(view, "NightLightTo");
+        Assert.Equal(49, to.ItemCount);
+        Assert.Equal("6:45 AM", ((ComboBoxItem)to.SelectedItem!).Content);
+        Assert.Contains("to = \"6:45\"", CompFile, StringComparison.Ordinal);
     });
 
     [Fact]

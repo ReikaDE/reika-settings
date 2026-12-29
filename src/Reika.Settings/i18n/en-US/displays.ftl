@@ -36,8 +36,25 @@ displays-inches = { $inches }″
 displays-unavailable = The compositor does not let Settings arrange displays here. Reika's session allows it.
 displays-none = No displays are connected.
 
+# Night light, below the displays. It applies right away, unlike the layout.
+displays-night-light = Night light
+displays-night-use = Warmer colors
+displays-night-hint = On every display, right away. Screenshots keep their true colors.
+displays-night-schedule = When
+displays-night-sun = Sunset to sunrise
+displays-night-times = Set times
+displays-night-always = Always
+displays-night-sun-hint = By the sun in the main city of your time zone.
+# Before the first of two times; the second time follows displays-night-to.
+displays-night-from = From
+displays-night-to = to
+displays-night-temperature = Color temperature
+# $value: kelvins, as 4000.
+displays-night-kelvin = { $value } K
+displays-night-temperature-hint = Lower is warmer. A new color shows for a few seconds, in the daytime too.
+
 # The footer.
-displays-on-apply = Changes take effect when you apply them.
+displays-on-apply = Changes to the displays take effect when you apply them.
 displays-not-applied = Not applied yet.
 displays-apply = Apply
 displays-reset = Reset

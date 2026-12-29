@@ -19,7 +19,8 @@ namespace Reika.Settings.Pages;
 /// compositor runs as a trial (<c>reika_displays_v1</c>): it puts the
 /// layout from before back after <see cref="TrialSeconds"/> unless "Keep
 /// changes" is chosen, also when the app is gone or the screen shows
-/// nothing. The compositor saves the layouts; this page writes no file.
+/// nothing. The compositor saves the layouts. Night light, below them, is in
+/// the compositor's settings, and applies right away.
 /// </summary>
 sealed class DisplaysPage(SettingsContext context) : SettingsPage(context)
 {
@@ -28,7 +29,7 @@ sealed class DisplaysPage(SettingsContext context) : SettingsPage(context)
     public override string Glyph => "display";
     public override string Title => Strings.PageDisplays;
     public override PageApply Apply => PageApply.OnApply;
-    public override IReadOnlyList<SettingsSource> Sources => [];
+    public override IReadOnlyList<SettingsSource> Sources => [Context.Comp];
 
     /// <summary>How long a new layout lasts unless it is kept (the guide's 15 seconds).</summary>
     internal const int TrialSeconds = 15;
@@ -64,6 +65,7 @@ sealed class DisplaysPage(SettingsContext context) : SettingsPage(context)
     Button _reset = null!;
     TextBlock _footerNote = null!;
     DockPanel _footer = null!;
+    NightLightSection _nightLight = null!;
     IReadOnlyList<double> _scales = [];
 
     static readonly VrrPolicy[] Policies = [VrrPolicy.Off, VrrPolicy.On, VrrPolicy.Fullscreen];
@@ -192,8 +194,10 @@ sealed class DisplaysPage(SettingsContext context) : SettingsPage(context)
         };
         L.LanguageChanged += (_, _) => Dispatcher.UIThread.Post(Refresh);
 
+        _nightLight = new NightLightSection(Context, Change, Setting);
+
         Connect();
-        return new StackPanel { Children = { _status, Setting(() => Strings.DisplaysArrangement, arrangement), _options } };
+        return new StackPanel { Children = { _status, Setting(() => Strings.DisplaysArrangement, arrangement), _options, _nightLight.View } };
     }
 
     public override Control? Footer => _footer;
@@ -292,6 +296,7 @@ sealed class DisplaysPage(SettingsContext context) : SettingsPage(context)
             if (Selected is { } d)
                 ShowOptions(d);
             ShowFooter();
+            _nightLight.Refresh();
         }
         finally
         {
@@ -370,6 +375,8 @@ sealed class DisplaysPage(SettingsContext context) : SettingsPage(context)
     public override void Defaults()
     {
     }
+
+    public override void Flush() => _nightLight?.Flush();
 
     Segmented Choice(string name, Func<string>[] items, Action<int> write)
     {

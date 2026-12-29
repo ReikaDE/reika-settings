@@ -31,7 +31,21 @@ displays-inches = { $inches } インチ
 displays-unavailable = コンポジターが設定アプリにディスプレイの配置を許可していません。Reika のセッションでは許可されます。
 displays-none = ディスプレイが接続されていません。
 
-displays-on-apply = 変更は適用したときに反映されます。
+displays-night-light = 夜間モード
+displays-night-use = 暖かい色にする
+displays-night-hint = すべてのディスプレイにすぐ反映されます。スクリーンショットの色は変わりません。
+displays-night-schedule = 時間帯
+displays-night-sun = 日の入りから日の出まで
+displays-night-times = 時刻を指定
+displays-night-always = 常に
+displays-night-sun-hint = タイムゾーンの代表都市の日の入りと日の出に合わせます。
+displays-night-from = 時刻
+displays-night-to = から
+displays-night-temperature = 色温度
+displays-night-kelvin = { $value } K
+displays-night-temperature-hint = 低いほど暖かい色になります。新しい色は、昼間でも数秒間表示されます。
+
+displays-on-apply = ディスプレイの変更は適用したときに反映されます。
 displays-not-applied = まだ適用されていません。
 displays-apply = 適用
 displays-reset = 元に戻す

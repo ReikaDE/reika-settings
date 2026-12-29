@@ -32,6 +32,13 @@ static class Components
         [switcher]
         minimized = true
 
+        [night-light]
+        enabled = false
+        temperature = 4000
+        schedule = "sun"
+        from = "20:00"
+        to = "07:00"
+
         [keyboard]
         layout = ""
         variant = ""
