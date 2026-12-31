@@ -13,6 +13,7 @@ namespace Reika.Settings.Tests;
 /// <c>REIKA_SHOTS</c> to a folder to keep screenshots of every page in both
 /// themes, both languages, and at 100 % and 150 %, and <c>REIKA_SETTINGS</c>
 /// to test another build of the app, such as the NativeAOT one.
+/// <c>REIKA_SHOTS_PAGE</c> takes the pictures of one page only.
 /// </summary>
 public sealed class WindowTests
 {
@@ -46,6 +47,8 @@ public sealed class WindowTests
         { "power", "night", "ja-JP", "1920x1200*1.5" },
         { "region", "night", "en-US", "1280x800" },
         { "region", "smog", "ja-JP", "1920x1200*1.5" },
+        { "users", "night", "en-US", "1280x800" },
+        { "users", "smog", "ja-JP", "1920x1200*1.5" },
         { "datetime", "night", "en-US", "1280x800" },
         { "datetime", "smog", "ja-JP", "1920x1200*1.5" },
         { "network", "night", "en-US", "1280x800" },
@@ -65,6 +68,7 @@ public sealed class WindowTests
         var program = HeadlessCompositor.Program;
         Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
         var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
+        Assert.SkipWhen(Environment.GetEnvironmentVariable("REIKA_SHOTS_PAGE") is { Length: > 0 } only && only != page, "Pictures of another page.");
         var name = $"{page}-{theme}-{language}-{output.Replace('*', '@')}";
         var shot = shots is null ? "" : $"screenshot {Path.Combine(shots, $"{name}.png")}";
         var maximized = shots is null || page is not ("input" or "displays" or "panel" or "windows" or "power" or "region") ? "" : $"""
@@ -73,6 +77,9 @@ public sealed class WindowTests
             screenshot {Path.Combine(shots, $"{name}-maximized.png")}
             {(page == "input" && output == "1920x1200" ? $"click 540 159\nwait 1000\nscreenshot {Path.Combine(shots, $"{name}-picker.png")}" : "")}
             """;
+        // The password's dialog, by its button.
+        if (shots is not null && page == "users" && output == "1280x800")
+            maximized = $"click 668 435\nwait 1000\nkey 30\nwait 300\nscreenshot {Path.Combine(shots, $"{name}-password.png")}";
         using var comp = await HeadlessCompositor.StartAsync(program!, outputs: output.Split('+'), script: $"""
             wait-windows 1 30000
             wait 2500
@@ -88,7 +95,7 @@ public sealed class WindowTests
             audio.Pactl("load-module", "module-null-sink", "sink_name=other_out", "sink_properties=device.description=Headphones");
             audio.Pactl("set-sink-volume", "test_out", "60%", "75%");
         }
-        await using var bus = page is "power" or "datetime" or "network" or "bluetooth" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
+        await using var bus = page is "power" or "datetime" or "network" or "bluetooth" or "users" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
         using var standIns = bus is null ? null : await StandIns(page, bus.Address);
         string[] services = [.. audio is null ? [] : new[] { "--audio-server", audio.Server }, .. bus is null ? [] : new[] { "--power-bus", bus.Address }];
         var (app, output_) = Start(comp, ["--session-bus", "none", "--page", page, "--theme", theme, "--language", language, .. services]);
@@ -109,7 +116,7 @@ public sealed class WindowTests
         }
     }
 
-    public static TheoryData<string> Pages => ["appearance", "input", "displays", "panel", "windows", "sound", "power", "region", "datetime", "network", "bluetooth"];
+    public static TheoryData<string> Pages => ["appearance", "input", "displays", "panel", "windows", "sound", "power", "region", "datetime", "network", "bluetooth", "users"];
 
     /// <summary>
     /// Every text of the page in the pseudo-locale: translated (accented, in
@@ -128,7 +135,7 @@ public sealed class WindowTests
         await using var audio = page == "sound" && PrivateAudio.Available ? await PrivateAudio.StartAsync() : null;
         if (audio is not null)
             await audio.AddDevicesAsync();
-        await using var bus = page is "power" or "datetime" or "network" or "bluetooth" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
+        await using var bus = page is "power" or "datetime" or "network" or "bluetooth" or "users" && PrivateBus.Daemon is not null ? await PrivateBus.StartAsync() : null;
         using var standIns = bus is null ? null : await StandIns(page, bus.Address);
         string[] services = [.. audio is null ? [] : new[] { "--audio-server", audio.Server }, .. bus is null ? [] : new[] { "--power-bus", bus.Address }];
         // The pseudo-locale, or another language for its list of texts.
@@ -227,8 +234,8 @@ public sealed class WindowTests
         }
     }
 
-    // The search field, the eleven pages, the switch, and Change.
-    const int Tabs = 14;
+    // The search field, the twelve pages, the switch, and Change.
+    const int Tabs = 15;
 
     /// <summary>
     /// With the keyboard: another network, joining it by itself, and
@@ -249,12 +256,12 @@ public sealed class WindowTests
         using var connection = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
         await connection.ConnectAsync();
         var network = await NetworkStandIn.StartAsync(connection, bus.Address);
-        // The search field and the eleven pages, then the list, the switch,
+        // The search field and the twelve pages, then the list, the switch,
         // and Forget; in the question, Cancel, then Forget.
         using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
             wait-windows 1 30000
             wait 3000
-            {string.Join("\n", Enumerable.Repeat("key tab\nwait 100", 13))}
+            {string.Join("\n", Enumerable.Repeat("key tab\nwait 100", 14))}
             key down
             wait 500
             {Shot("chosen")}
@@ -320,14 +327,14 @@ public sealed class WindowTests
         using var connection = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
         await connection.ConnectAsync();
         var bluez = await BluetoothStandIn.StartAsync(connection);
-        // The search field and the eleven pages, then the switch, which
+        // The search field and the twelve pages, then the switch, which
         // keeps the keyboard. From there Visible, two buttons for each of the
         // four devices, and Add a device: it goes, and the first device that
         // is found has the keyboard; the phone is the second.
         using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
             wait-windows 1 30000
             wait 3000
-            {Tab(13)}
+            {Tab(14)}
             key space
             wait 800
             {Shot("question")}
@@ -389,7 +396,7 @@ public sealed class WindowTests
         using var comp = await HeadlessCompositor.StartAsync(program!, outputs: ["1280x800"], script: $"""
             wait-windows 1 30000
             wait 2500
-            click 673 244
+            click 673 224
             wait 2000
             {(shots is null ? "" : $"screenshot {Path.Combine(shots, "appearance-clicked-smog.png")}")}
             wait 60000
@@ -517,11 +524,11 @@ public sealed class WindowTests
         using var comp = await HeadlessCompositor.StartAsync(program!, outputs: ["1280x800"], script: $"""
             wait-windows 1 30000
             wait 3000
-            click 613 222
+            click 613 202
             wait 2000
             {Shot("top")}
             wait 500
-            click 269 192
+            click 269 172
             wait 1500
             {Shot("dialog")}
             wait 500
@@ -529,15 +536,15 @@ public sealed class WindowTests
             wait 2000
             {Shot("discarded")}
             wait 500
-            click 280 226
+            click 280 206
             wait 1000
-            click 775 222
+            click 775 202
             wait 1500
-            click 1023 666
+            click 1023 686
             wait 2000
             {Shot("applied")}
             wait 500
-            click 725 222
+            click 725 202
             wait 120000
             """, settings: $"[privileged]\n\"{shellProgram}\" = [\"windows\"]\n");
         var root = (string)typeof(HeadlessCompositor).GetField("_root", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(comp)!;
@@ -679,12 +686,23 @@ public sealed class WindowTests
             return (await Clock(address)).Connection;
         var connection = new Tmds.DBus.Protocol.DBusConnection(address);
         await connection.ConnectAsync();
-        if (page == "bluetooth")
+        if (page == "users")
+        {
+            var accounts = new AccountStandIn(connection);
+            accounts.Users.Add(You("Case Operator"));
+            connection.AddMethodHandler(accounts);
+            await connection.RequestNameAsync(AccountStandIn.Name);
+        }
+        else if (page == "bluetooth")
             await BluetoothStandIn.StartAsync(connection);
         else
             await NetworkStandIn.StartAsync(connection, address);
         return connection;
     }
+
+    /// <summary>The user of the tests, with a made-up name.</summary>
+    static StandInUser You(string name) =>
+        new() { Uid = uint.Parse(File.ReadLines("/proc/self/status").First(l => l.StartsWith("Uid:", StringComparison.Ordinal)).Split('\t')[1], System.Globalization.CultureInfo.InvariantCulture), Login = "operator", Name = name, Type = 1 };
 
     /// <summary>A computer's time settings.</summary>
     static async Task<(Tmds.DBus.Protocol.DBusConnection Connection, TimeStandIn Time)> Clock(string address)

@@ -77,7 +77,7 @@ public static class Program
 
     /// <summary>Every page, in the sidebar's order within its group.</summary>
     internal static IReadOnlyList<SettingsPage> Pages(SettingsContext context) => [
-        new AppearancePage(context), new PanelPage(context), new WindowsPage(context), new DisplaysPage(context), new SoundPage(context), new InputPage(context), new PowerPage(context), new NetworkPage(context), new BluetoothPage(context), new RegionPage(context), new DateTimePage(context),
+        new AppearancePage(context), new PanelPage(context), new WindowsPage(context), new DisplaysPage(context), new SoundPage(context), new InputPage(context), new PowerPage(context), new NetworkPage(context), new BluetoothPage(context), new RegionPage(context), new UsersPage(context), new DateTimePage(context),
     ];
 }
 
@@ -106,6 +106,8 @@ sealed class App : Application
                 Radios = () => Program.PowerBus is null ? new Reika.Services.Network.RadioSwitch(SynchronizationContext.Current) : null,
                 Bluetooth = radios => new Reika.Services.Bluetooth.BluetoothService(Program.PowerBus, SynchronizationContext.Current, radios),
                 Time = () => new Reika.Services.Time.TimeService(Program.PowerBus, SynchronizationContext.Current),
+                Accounts = () => new Reika.Services.Accounts.AccountService(Program.PowerBus, SynchronizationContext.Current),
+                Wallet = Program.Bus is { } sessionBus ? new WalletPassword(sessionBus) : null,
             };
             var window = new SettingsWindow(_context, Program.Pages(_context), Program.FirstPage);
             desktop.MainWindow = window;

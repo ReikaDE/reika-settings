@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 ReikaDE contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using Avalonia.Controls;
 using Reika.Desktop;
+using Reika.Services.Accounts;
 using Reika.Services.Audio;
 using Reika.Services.Bluetooth;
 using Reika.Services.Network;
@@ -59,6 +61,21 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
 
     /// <summary>systemd's timedated, for the Date &amp; time page.</summary>
     public Func<TimeService> Time { get; init; } = () => new TimeService(context: SynchronizationContext.Current);
+
+    /// <summary>accountsservice, for the Users page.</summary>
+    public Func<AccountService> Accounts { get; init; } = () => new AccountService(context: SynchronizationContext.Current);
+
+    /// <summary>Changes your own password: from the present one to the next.</summary>
+    public Func<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>, Task<PasswordOutcome>> ChangePassword { get; init; } = PasswordChange.RunAsync;
+
+    /// <summary>KWallet on the session bus; none unless it is given one.</summary>
+    public WalletPassword? Wallet { get; init; }
+
+    /// <summary>Asks for a picture's file, from the control's window.</summary>
+    public Func<Control, Task<string?>> ChoosePicture { get; init; } = PictureFile.ChooseAsync;
+
+    /// <summary>For a file that is needed for a moment: only this user can read what is in it.</summary>
+    public string RuntimeFolder { get; init; } = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } runtime ? runtime : Path.GetTempPath();
 
     /// <summary>How long a change of a network may take: NetworkManager may ask for an administrator's password first.</summary>
     public static readonly TimeSpan NetworkPatience = TimeSpan.FromMinutes(2);

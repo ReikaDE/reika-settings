@@ -25,6 +25,7 @@ page-input = 入力デバイス
 page-region = 地域と言語
 page-network = ネットワーク
 page-bluetooth = Bluetooth
+page-users = ユーザー
 page-datetime = 日付と時刻
 page-power = 電源
 

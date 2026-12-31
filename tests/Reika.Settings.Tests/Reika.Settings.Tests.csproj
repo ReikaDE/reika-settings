@@ -27,6 +27,7 @@
     <Compile Include="$(ReikaToolkitDir)/tests/Reika.Services.Tests/PowerStandIns.cs" Link="PowerStandIns.cs" />
     <Compile Include="$(ReikaToolkitDir)/tests/Reika.Services.Tests/NetworkStandIns.cs" Link="NetworkStandIns.cs" />
     <Compile Include="$(ReikaToolkitDir)/tests/Reika.Services.Tests/BluetoothStandIns.cs" Link="BluetoothStandIns.cs" />
+    <Compile Include="$(ReikaToolkitDir)/tests/Reika.Services.Tests/AccountStandIn.cs" Link="AccountStandIn.cs" />
     <AdditionalFiles Include="$(ReikaToolkitDir)/src/Reika.Services/Power/DBus/org.freedesktop.UPower.xml;$(ReikaToolkitDir)/src/Reika.Services/Power/DBus/org.freedesktop.UPower.Device.xml;$(ReikaToolkitDir)/src/Reika.Services/Power/DBus/org.freedesktop.UPower.KbdBacklight.xml;$(ReikaToolkitDir)/src/Reika.Services/Power/DBus/net.hadess.PowerProfiles.xml;$(ReikaToolkitDir)/src/Reika.Services/Power/DBus/org.freedesktop.login1.xml"
                      GenerateDBusTypes="true" DBusGeneratorMode="Handler" Namespace="Reika.Services.Tests.StandIns" />
   </ItemGroup>

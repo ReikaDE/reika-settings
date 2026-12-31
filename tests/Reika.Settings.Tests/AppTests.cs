@@ -9,6 +9,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Reika.Desktop;
+using Reika.Services.Accounts;
 using Reika.Services.Tests;
 using Reika.Settings.Files;
 using Reika.Settings.Pages;
@@ -46,7 +47,7 @@ public sealed class AppTests : IDisposable
     /// <summary>A socket that is never there: no audio server, no system bus.</summary>
     const string Nowhere = "/nonexistent/reika-settings-tests";
 
-    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null, string? audio = null, string? power = null, string? time = null, string? network = null, string? bluetooth = null, string xkbLanguage = "en-US")
+    SettingsContext Context(KeyboardSetting? system = null, IDisplayService? displays = null, string? audio = null, string? power = null, string? time = null, string? network = null, string? bluetooth = null, string? accounts = null, string xkbLanguage = "en-US")
     {
         var xdg = new XdgEnvironment { DataHome = Path.Combine(_folder.Root, "data"), DataDirs = [], Home = _folder.Root };
         return new SettingsContext(_folder.Comp(), _folder.Shell(), xdg)
@@ -56,6 +57,12 @@ public sealed class AppTests : IDisposable
             Audio = () => new Reika.Services.Audio.AudioMixer(SynchronizationContext.Current, "Reika Settings tests", audio ?? "unix:" + Nowhere),
             Power = () => new Reika.Services.Power.PowerService(power ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Time = () => new Reika.Services.Time.TimeService(time ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
+            Accounts = () => new Reika.Services.Accounts.AccountService(accounts ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
+            // Never the user's password, wallet, or files.
+            ChangePassword = (present, next) => _passwd(System.Text.Encoding.UTF8.GetString(present.Span), System.Text.Encoding.UTF8.GetString(next.Span)),
+            Wallet = _wallet is null ? null : new WalletPassword(_wallet),
+            ChoosePicture = _ => Task.FromResult(_chosen),
+            RuntimeFolder = _folder.Root,
             Network = () => new Reika.Services.Network.NetworkService(network ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Bluetooth = radios => new Reika.Services.Bluetooth.BluetoothService(bluetooth ?? "unix:path=" + Nowhere, SynchronizationContext.Current, radios),
             Sys = Path.Combine(_folder.Root, "sys"),
@@ -73,6 +80,9 @@ public sealed class AppTests : IDisposable
         };
     }
 
+    Func<string, string, Task<PasswordOutcome>> _passwd = (_, _) => throw new InvalidOperationException("no password is changed");
+    string? _wallet;
+    string? _chosen;
     readonly Dictionary<string, string> _variables = new() { ["LANG"] = "en_US.UTF-8" };
     int _loggedOut;
 
@@ -1053,6 +1063,238 @@ public sealed class AppTests : IDisposable
         Until(() => note.IsVisible, "the note");
         Assert.StartsWith("Bluetooth is not available", note.Text, StringComparison.Ordinal);
         Assert.False(page.HasFooter);
+        page.Closing();
+    });
+
+    static async Task<AccountStandIn> Accounts(Tmds.DBus.Protocol.DBusConnection connection, int type = 1)
+    {
+        var accounts = new AccountStandIn(connection);
+        accounts.Users.Add(new StandInUser { Uid = Uid(), Login = "operator", Name = "Case Operator", Type = type });
+        connection.AddMethodHandler(accounts);
+        await connection.RequestNameAsync(AccountStandIn.Name);
+        return accounts;
+    }
+
+    static uint Uid() => uint.Parse(File.ReadLines("/proc/self/status").First(l => l.StartsWith("Uid:", StringComparison.Ordinal)).Split('\t')[1], System.Globalization.CultureInfo.InvariantCulture);
+
+    [Fact]
+    public async Task TheUsersPageChangesYourPictureAndName()
+    {
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        await using var bus = await PrivateBus.StartAsync();
+        using var standIns = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await standIns.ConnectAsync();
+        var accounts = await Accounts(standIns);
+        accounts.Icons = Directory.CreateDirectory(Path.Combine(_folder.Root, "icons")).FullName;
+        await Run(() =>
+        {
+            using var context = Context(accounts: bus.Address);
+            var window = new SettingsWindow(context, Program.Pages(context), "users");
+            window.Show();
+            var view = window.Current.View;
+            var name = Named<TextBox>(view, "Name");
+            var save = Named<Button>(view, "SaveName");
+            var problem = Named<TextBlock>(view, "UserProblem");
+            var avatar = Named<Avatar>(view, "Avatar");
+            Until(() => name.Text == "Case Operator", "the name");
+            Assert.Equal("operator", Named<TextBlock>(view, "Login").Text);
+            Assert.Equal("Administrator", Named<TextBlock>(view, "AccountType").Text);
+            Assert.False(avatar.HasPicture);
+            Assert.False(Named<Button>(view, "RemovePicture").IsVisible);
+            Assert.False(save.IsEnabled);
+
+            // Not a name, the same one, and another.
+            foreach (var (typed, can) in new[] { ("", false), ("   ", false), ("Case: Operator", false), (" Case Operator ", false), ("Molly", true) })
+            {
+                name.Text = typed;
+                Settle();
+                Assert.Equal(can, save.IsEnabled);
+            }
+            Click(save);
+            Until(() => Named<TextBlock>(view, "FullName").Text == "Molly", "the new name");
+            Assert.Equal("Molly", accounts.Users[0].Name);
+            Until(() => name.IsEnabled && !save.IsEnabled, "ready again");
+
+            // A name changed elsewhere, while nothing is typed.
+            accounts.Users[0].Name = "Case";
+            accounts.Changed(accounts.Users[0]);
+            Until(() => name.Text == "Case", "the other program's name");
+
+            // Refused: the old one stays, and what was typed.
+            accounts.Refuse = ("", "org.freedesktop.Accounts.Error.PermissionDenied");
+            name.Text = "Wintermute";
+            Settle();
+            Click(save);
+            Until(() => problem.IsVisible, "the refusal");
+            Assert.Equal("Not changed: this account may not change it.", problem.Text);
+            Assert.Equal("Case", accounts.Users[0].Name);
+            Assert.Equal("Wintermute", name.Text);
+            accounts.Refuse = null;
+
+            // Canceled, a file that is no picture, and a picture.
+            var calls = accounts.Calls.Count;
+            Click(Named<Button>(view, "ChangePicture"));
+            Settle();
+            Assert.Equal(calls, accounts.Calls.Count);
+            _chosen = Path.Combine(_folder.Root, "chosen");
+            File.WriteAllText(_chosen, "nothing to see");
+            Click(Named<Button>(view, "ChangePicture"));
+            Until(() => problem.Text?.StartsWith("This file cannot be read", StringComparison.Ordinal) == true, "no picture");
+            Assert.Equal(calls, accounts.Calls.Count);
+            using (var bitmap = new SkiaSharp.SKBitmap(1200, 800))
+            using (var jpeg = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 90))
+                File.WriteAllBytes(_chosen, jpeg.ToArray());
+            Click(Named<Button>(view, "ChangePicture"));
+            Until(() => avatar.HasPicture, "the picture");
+            Assert.False(problem.IsVisible);
+            using (var made = SkiaSharp.SKBitmap.Decode(Path.Combine(accounts.Icons!, "operator")))
+                Assert.Equal((PictureFile.Size, PictureFile.Size), (made.Width, made.Height));
+            // The file on the way is gone, and the chosen one is not.
+            Assert.Empty(Directory.GetFiles(_folder.Root, "reika-picture-*"));
+            Assert.True(File.Exists(_chosen));
+
+            Click(Named<Button>(view, "RemovePicture"));
+            Until(() => !avatar.HasPicture, "the letter");
+            Assert.Equal("", accounts.Users[0].Icon);
+            Assert.False(Named<Button>(view, "RemovePicture").IsVisible);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public async Task TheUsersPageChangesYourPassword()
+    {
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        await using var bus = await PrivateBus.StartAsync();
+        using var standIns = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await standIns.ConnectAsync();
+        await Accounts(standIns, type: 0);
+        var wallet = new WalletStandIn();
+        standIns.AddMethodHandler(wallet);
+        await standIns.RequestNameAsync("org.kde.kwalletd6");
+        _wallet = bus.Address;
+        var asked = new List<(string Present, string Next)>();
+        TaskCompletionSource<PasswordOutcome> answer = null!;
+        _passwd = (present, next) =>
+        {
+            asked.Add((present, next));
+            answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            return answer.Task;
+        };
+        await Run(() =>
+        {
+            using var context = Context(accounts: bus.Address);
+            var window = new SettingsWindow(context, Program.Pages(context), "users");
+            window.Show();
+            var view = window.Current.View;
+            Until(() => Named<TextBlock>(view, "AccountType").Text == "Standard", "ready");
+            var layer = Named<Panel>(window, "Dialog");
+            Click(Named<Button>(view, "ChangePassword"));
+            Settle();
+            var card = Named<DialogCard>(layer, "PasswordDialog");
+            var (present, next, again) = (Named<PasswordField>(card, "PresentPassword"), Named<PasswordField>(card, "NewPassword"), Named<PasswordField>(card, "NewPasswordAgain"));
+            var problem = Named<TextBlock>(card, "PasswordProblem");
+            var set = Action(card, "SetPassword");
+            void Type(PasswordField field, string text)
+            {
+                field.Focus();
+                field.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = text });
+            }
+            Assert.True(present.IsFocused);
+            Type(present, "old");
+            Type(next, "new one");
+            Assert.False(set.IsEnabled);
+
+            // Not the same twice: nothing is asked for.
+            Type(again, "new 0ne");
+            Click(set);
+            Assert.Empty(asked);
+            Assert.StartsWith("The new passwords are not the same", problem.Text, StringComparison.Ordinal);
+            Assert.Equal((3, 7, 0), (present.Length, next.Length, again.Length));
+            Assert.True(again is { Invalid: true, IsFocused: true });
+
+            // The present one is wrong; while it is checked, the dialog stays.
+            Type(again, "new one");
+            Assert.False(problem.IsVisible);
+            Click(set);
+            Assert.Equal([("old", "new one")], asked);
+            Assert.False(set.IsEnabled);
+            card.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(DialogCard.CloseRequestedEvent));
+            Assert.True(layer.IsVisible);
+            answer.SetResult(new(PasswordResult.WrongPassword, "Authentication token manipulation error"));
+            Until(() => problem.IsVisible, "wrong");
+            Assert.Equal("The current password is wrong.", problem.Text);
+            Assert.Equal((0, 7, 7), (present.Length, next.Length, again.Length));
+
+            // The new one is not taken.
+            Type(present, "older");
+            Click(set);
+            answer.SetResult(new(PasswordResult.Refused, "You must choose a longer password."));
+            Until(() => problem.IsVisible, "refused");
+            Assert.Equal("The system does not accept the new password: You must choose a longer password.", problem.Text);
+            Assert.Equal((5, 0, 0), (present.Length, next.Length, again.Length));
+
+            // Done: nothing typed stays, and the wallet's own dialog is offered.
+            Type(next, "much longer");
+            Type(again, "much longer");
+            Click(set);
+            Assert.Equal(("older", "much longer"), asked[^1]);
+            answer.SetResult(new(PasswordResult.Done));
+            Until(() => card.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Name == "PasswordDone"), "done");
+            Assert.Equal((0, 0, 0), (present.Length, next.Length, again.Length));
+            Click(Action(card, "WalletPassword"));
+            Until(() => wallet.Asked.Count == 1, "the wallet's dialog");
+            Assert.Equal("kdewallet 0 org.reika.Settings", wallet.Asked[0]);
+            Click(Action(card, "ClosePassword"));
+            Assert.False(layer.IsVisible);
+
+            // Closed with something typed.
+            Click(Named<Button>(view, "ChangePassword"));
+            Settle();
+            card = Named<DialogCard>(layer, "PasswordDialog");
+            present = Named<PasswordField>(card, "PresentPassword");
+            Type(present, "old");
+            card.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(DialogCard.CloseRequestedEvent));
+            Assert.False(layer.IsVisible);
+            Assert.Equal(0, present.Length);
+            Assert.Equal(3, asked.Count);
+            window.Close();
+        });
+    }
+
+    /// <summary>KWallet's daemon, as far as its password goes.</summary>
+    sealed class WalletStandIn : Tmds.DBus.Protocol.IPathMethodHandler
+    {
+        public List<string> Asked { get; } = [];
+        public string Path => "/modules/kwalletd6";
+        public bool HandlesChildPaths => false;
+
+        public ValueTask HandleMethodAsync(Tmds.DBus.Protocol.MethodContext context)
+        {
+            var reader = context.Request.GetBodyReader();
+            if (context.Request.MemberAsString == "localWallet")
+            {
+                using var name = context.CreateReplyWriter("s");
+                name.WriteString("kdewallet");
+                context.Reply(name.CreateMessage());
+                return default;
+            }
+            Assert.Equal("changePassword", context.Request.MemberAsString);
+            Asked.Add($"{reader.ReadString()} {reader.ReadInt64()} {reader.ReadString()}");
+            using var writer = context.CreateReplyWriter(null);
+            context.Reply(writer.CreateMessage());
+            return default;
+        }
+    }
+
+    [Fact]
+    public Task WithoutAccountsserviceTheUsersPageSaysSo() => Run(() =>
+    {
+        using var context = Context();
+        var page = new UsersPage(context);
+        var note = Named<TextBlock>(page.View, "NoAccounts");
+        Until(() => note.IsVisible, "the note");
+        Assert.False(Named<Button>(page.View, "ChangePassword").IsEffectivelyVisible);
         page.Closing();
     });
 

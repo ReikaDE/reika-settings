@@ -23,11 +23,11 @@ license=(GPL-3.0-or-later MIT)
 # with. The rest: fonts for SkiaSharp; ICU for the languages; cairo and
 # librsvg for SVG icons; Wayland, xkbcommon, gbm (mesa), and drm for the
 # window; libpulse for Sound; xkeyboard-config's list of layouts for Input
-# devices. The program loads most of them when it runs, so namcap does not
-# see them.
+# devices; accountsservice for Users. The program loads most of them when it
+# runs, so namcap does not see them.
 depends=(reika-comp reika-shell reika-session reika-theme reika-fonts
          glibc fontconfig icu cairo librsvg wayland libxkbcommon mesa libdrm
-         libpulse xkeyboard-config)
+         libpulse xkeyboard-config accountsservice)
 optdepends=('power-profiles-daemon: power profiles on the Power page')
 makedepends=(git just dotnet-sdk-10.0 clang lld)
 checkdepends=(dbus)

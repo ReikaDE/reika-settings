@@ -45,6 +45,7 @@ from your files, so the built-in values apply again.
 | Network | `network` | Saved networks: connect automatically, forget; what is connected, with its addresses, DNS servers, and adapter |
 | Bluetooth | `bluetooth` | On and off, visible while the page is open; the devices with their batteries: connect, disconnect, forget; adding one, with its code |
 | Region & language | `region` | Language and formats (installed locales only; at the next login, with Log out); 24-hour time and the calendar's first day; the forms of Han characters in text without a language |
+| Users | `users` | Your picture and name (accountsservice), and your password |
 | Date & time | `datetime` | Network time; the time zone, searched by city or country |
 
 Keyboard layouts come from xkb's list (`evdev.xml`). Until the first change,
@@ -82,7 +83,7 @@ session bus, and a second start asks the first to open its page:
 `org.reika.Settings.Open(s page)` at `/org/reika/Settings`.
 
 The pages' IDs: `appearance`, `panel`, `windows`, `displays`, `sound`,
-`input`, `power`, `network`, `bluetooth`, `region`, `datetime`. Reika's shell opens them from its applets and
+`input`, `power`, `network`, `bluetooth`, `region`, `users`, `datetime`. Reika's shell opens them from its applets and
 menus.
 
 `--theme ID` and `--language TAG` override the settings for this window;

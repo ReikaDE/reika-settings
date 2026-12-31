@@ -43,7 +43,7 @@ sealed class SettingsWindow : Window
         _pages = pages;
         _page = pages.FirstOrDefault(p => p.Id == first) ?? pages[0];
         Width = 900;
-        Height = 600;
+        Height = 640;
         MinWidth = 660;
         MinHeight = 468;
 

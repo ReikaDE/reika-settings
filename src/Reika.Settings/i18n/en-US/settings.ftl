@@ -35,6 +35,7 @@ page-input = Input devices
 page-region = Region & language
 page-network = Network
 page-bluetooth = Bluetooth
+page-users = Users
 page-datetime = Date & time
 page-power = Power
 
