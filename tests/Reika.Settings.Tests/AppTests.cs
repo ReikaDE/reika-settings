@@ -58,6 +58,7 @@ public sealed class AppTests : IDisposable
             Power = () => new Reika.Services.Power.PowerService(power ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Time = () => new Reika.Services.Time.TimeService(time ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Accounts = () => new Reika.Services.Accounts.AccountService(accounts ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
+            Fingerprints = () => new Reika.Services.Fingerprints.FingerprintService(accounts ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             // Never the user's password, wallet, or files.
             ChangePassword = (present, next) => _passwd(System.Text.Encoding.UTF8.GetString(present.Span), System.Text.Encoding.UTF8.GetString(next.Span)),
             Wallet = _wallet is null ? null : new WalletPassword(_wallet),
@@ -1262,6 +1263,173 @@ public sealed class AppTests : IDisposable
         });
     }
 
+    /// <summary>The Users page with a reader, in a window; the fingers' rows by their names.</summary>
+    async Task WithAReader(Action<FingerprintStandIn> prepare, Action<SettingsWindow, FingerprintStandIn, Func<string[]>> check)
+    {
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        await using var bus = await PrivateBus.StartAsync();
+        using var standIns = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await standIns.ConnectAsync();
+        await Accounts(standIns);
+        var reader = new FingerprintStandIn(standIns) { Statuses = [] };
+        prepare(reader);
+        standIns.AddMethodHandler(reader);
+        await standIns.RequestNameAsync(FingerprintStandIn.Name);
+        await Run(() =>
+        {
+            using var context = Context(accounts: bus.Address);
+            var window = new SettingsWindow(context, Program.Pages(context), "users");
+            window.Show();
+            var view = window.Current.View;
+            Until(() => Named<StackPanel>(view, "Fingerprints").IsVisible, "the reader");
+            check(window, reader, () => [.. Named<StackPanel>(view, "Fingers").GetLogicalDescendants().OfType<TextBlock>().Where(t => t.Parent is DockPanel).Select(t => t.Text!)]);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public Task TheUsersPageAddsAndDeletesAFinger() => WithAReader(_ => { }, (window, reader, fingers) =>
+    {
+        var view = window.Current.View;
+        var layer = Named<Panel>(window, "Dialog");
+        var add = Named<Button>(view, "AddFinger");
+        Assert.True(Named<TextBlock>(view, "NoFingers").IsVisible);
+        Click(add);
+        Settle();
+        var card = Named<DialogCard>(layer, "FingerDialog");
+        var which = Named<ComboBox>(card, "Finger");
+        Assert.Equal((10, "Right index finger"), (which.ItemCount, (which.SelectedItem as ComboBoxItem)?.Content));
+        Click(Action(card, "StartFinger"));
+        var step = Named<TextBlock>(card, "FingerStep");
+        Assert.StartsWith("Waiting for the reader.", step.Text, StringComparison.Ordinal);
+        Assert.False(add.IsEnabled);
+
+        // Each touch is said and counted.
+        var (count, bar) = (Named<TextBlock>(card, "FingerCount"), Named<Grid>(card, "FingerBar"));
+        Until(() => step.Text!.StartsWith("Touch the reader", StringComparison.Ordinal), "ready");
+        Assert.Equal(("0 of 3", 3), (count.Text, bar.Children.Count));
+        foreach (var (status, said, counted) in new[]
+        {
+            ("enroll-stage-passed", "Good. Lift the finger", "1 of 3"),
+            ("enroll-retry-scan", "That could not be read", "1 of 3"),
+            ("enroll-swipe-too-short", "That was too short. Leave", "1 of 3"),
+            ("enroll-finger-not-centered", "The finger was not in the middle", "1 of 3"),
+            ("enroll-remove-and-retry", "Lift the finger", "1 of 3"),
+            ("enroll-stage-passed", "Good. Lift the finger", "2 of 3"),
+        })
+        {
+            reader.Say(status);
+            Until(() => step.Text!.StartsWith(said, StringComparison.Ordinal) && count.Text == counted, status);
+        }
+        reader.Say("enroll-completed");
+        Until(() => card.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Name == "FingerDone"), "done");
+        Assert.Equal(["Right index finger"], fingers());
+
+        // Another: the finger that is known is not offered; canceled, nothing stays.
+        Click(Action(card, "AnotherFinger"));
+        Settle();
+        Assert.Equal((9, "Left index finger"), (which.ItemCount, (which.SelectedItem as ComboBoxItem)?.Content));
+        Click(Action(card, "StartFinger"));
+        Until(() => step.Text!.StartsWith("Touch the reader", StringComparison.Ordinal), "ready again");
+        card.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(DialogCard.CloseRequestedEvent));
+        Assert.False(layer.IsVisible);
+        Until(() => add.IsEnabled, "the reader is free");
+        Assert.True(reader.Stopped);
+        Assert.False(reader.Claimed);
+        Assert.Equal(["Right index finger"], fingers());
+        Until(() => add.IsFocused, "the keyboard is on the button");
+
+        // Kept, refused, and deleted.
+        Click(Named<Button>(view, "DeleteFinger"));
+        Settle();
+        card = Named<DialogCard>(layer, "DeleteFingerDialog");
+        Assert.Contains("Right index finger", Text(card), StringComparison.Ordinal);
+        Click(Action(card, "Keep"));
+        Assert.False(layer.IsVisible);
+        reader.Refuse = ("DeleteEnrolledFinger", "net.reactivated.Fprint.Error.PermissionDenied");
+        void Delete()
+        {
+            Click(Named<Button>(view, "DeleteFinger"));
+            Settle();
+            Click(Action(Named<DialogCard>(layer, "DeleteFingerDialog"), "Confirm"));
+        }
+        Delete();
+        var problem = Named<TextBlock>(view, "FingerProblem");
+        Until(() => problem.IsVisible, "the refusal");
+        Assert.Equal("Not deleted: this needs your password.", problem.Text);
+        Assert.Equal(["Right index finger"], fingers());
+        reader.Refuse = null;
+        Until(() => add.IsEnabled, "ready again");
+        Delete();
+        Until(() => fingers().Length == 0, "deleted");
+        Until(() => add.IsEnabled, "ready at last");
+        Assert.False(problem.IsVisible);
+    });
+
+    [Theory]
+    [InlineData("net.reactivated.Fprint.Error.PermissionDenied", "", "Not added: this needs your password.")]
+    [InlineData("net.reactivated.Fprint.Error.AlreadyInUse", "", "Another program is using the reader.")]
+    [InlineData("", "enroll-duplicate", "The reader knows this finger already")]
+    [InlineData("", "enroll-data-full", "The reader has no room")]
+    [InlineData("", "enroll-failed", "The finger was not added.")]
+    public Task AFingerThatIsNotAddedCanBeTriedAgain(string refuse, string status, string said) => WithAReader(reader =>
+    {
+        reader.Knows("right-index-finger");
+        reader.Knows("left-thumb");
+        if (refuse.Length > 0)
+            reader.Refuse = ("EnrollStart", refuse);
+        else
+            reader.Statuses = [status];
+    }, (window, reader, fingers) =>
+    {
+        Assert.Equal(["Left thumb", "Right index finger"], fingers());
+        Click(Named<Button>(window.Current.View, "AddFinger"));
+        Settle();
+        var card = Named<DialogCard>(Named<Panel>(window, "Dialog"), "FingerDialog");
+        var which = Named<ComboBox>(card, "Finger");
+        Assert.Equal("Left index finger", (which.SelectedItem as ComboBoxItem)?.Content);
+        which.SelectedItem = which.Items.OfType<ComboBoxItem>().First(i => i.Content is "Right little finger");
+        Click(Action(card, "StartFinger"));
+        Until(() => card.GetLogicalDescendants().OfType<TextBlock>().Any(t => t is { Name: "AddFingerProblem", IsVisible: true }), "what went wrong");
+        Assert.StartsWith(said, Named<TextBlock>(card, "AddFingerProblem").Text, StringComparison.Ordinal);
+        // The same finger, for another try, which works.
+        Assert.Equal("Right little finger", (which.SelectedItem as ComboBoxItem)?.Content);
+        (reader.Refuse, reader.Statuses) = (null, ["enroll-stage-passed", "enroll-completed"]);
+        Click(Action(card, "StartFinger"));
+        Until(() => fingers().Length == 3, "added");
+        Until(() => card.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Name == "FingerDone"), "done");
+        Click(Action(card, "CloseFinger"));
+        Assert.False(Named<Panel>(window, "Dialog").IsVisible);
+    });
+
+    [Fact]
+    public Task AReaderThatGoesAwayEndsAddingAFinger() => WithAReader(reader => reader.Swipe = true, (window, reader, _) =>
+    {
+        Click(Named<Button>(window.Current.View, "AddFinger"));
+        Settle();
+        var card = Named<DialogCard>(Named<Panel>(window, "Dialog"), "FingerDialog");
+        Assert.Contains("draw this finger over the reader", Text(card), StringComparison.Ordinal);
+        Click(Action(card, "StartFinger"));
+        Until(() => Text(card).Contains("Draw this finger over the reader.", StringComparison.Ordinal), "ready");
+        reader.Refuse = ("GetDefaultDevice", "net.reactivated.Fprint.Error.NoSuchDevice");
+        reader.Say("enroll-disconnected");
+        Until(() => Text(card).Contains("The reader is no longer there.", StringComparison.Ordinal), "gone");
+        Click(Action(card, "CloseFinger"));
+        Assert.False(Named<StackPanel>(window.Current.View, "Fingerprints").IsVisible);
+    });
+
+    [Fact]
+    public Task TheWindowClosesWhileAFingerIsAdded() => WithAReader(_ => { }, (window, reader, _) =>
+    {
+        Click(Named<Button>(window.Current.View, "AddFinger"));
+        Settle();
+        var card = Named<DialogCard>(Named<Panel>(window, "Dialog"), "FingerDialog");
+        Click(Action(card, "StartFinger"));
+        Until(() => reader.Running, "started");
+        window.Close();
+        Settle();
+    });
+
     /// <summary>KWallet's daemon, as far as its password goes.</summary>
     sealed class WalletStandIn : Tmds.DBus.Protocol.IPathMethodHandler
     {
@@ -1295,6 +1463,7 @@ public sealed class AppTests : IDisposable
         var note = Named<TextBlock>(page.View, "NoAccounts");
         Until(() => note.IsVisible, "the note");
         Assert.False(Named<Button>(page.View, "ChangePassword").IsEffectivelyVisible);
+        Assert.False(Named<StackPanel>(page.View, "Fingerprints").IsVisible);
         page.Closing();
     });
 

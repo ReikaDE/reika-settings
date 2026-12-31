@@ -107,6 +107,7 @@ sealed class App : Application
                 Bluetooth = radios => new Reika.Services.Bluetooth.BluetoothService(Program.PowerBus, SynchronizationContext.Current, radios),
                 Time = () => new Reika.Services.Time.TimeService(Program.PowerBus, SynchronizationContext.Current),
                 Accounts = () => new Reika.Services.Accounts.AccountService(Program.PowerBus, SynchronizationContext.Current),
+                Fingerprints = () => new Reika.Services.Fingerprints.FingerprintService(Program.PowerBus, SynchronizationContext.Current),
                 Wallet = Program.Bus is { } sessionBus ? new WalletPassword(sessionBus) : null,
             };
             var window = new SettingsWindow(_context, Program.Pages(_context), Program.FirstPage);

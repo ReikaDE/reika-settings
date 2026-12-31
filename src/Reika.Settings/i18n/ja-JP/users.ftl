@@ -43,3 +43,56 @@ users-password-wallet = 保存したパスワードのウォレットは、ま�
 users-password-wallet-open = ウォレットのパスワードを変更…
 users-password-wallet-failed = ウォレットが応答しません。
 users-password-close = 閉じる
+
+## Your fingerprints. Shown only if the computer has a reader.
+
+users-fingerprints = 指紋
+users-fingers = 登録した指
+users-fingers-none = まだ指が登録されていません。
+users-fingers-add = 指を追加…
+users-fingers-delete = 削除
+users-fingers-delete-name = 削除: { $finger }
+users-fingers-delete-title = この指紋を削除しますか?
+users-fingers-delete-text = この指の登録が削除されます。いつでももう一度追加できます。
+users-fingers-delete-not-allowed = 削除されませんでした: パスワードが必要です。
+users-fingers-delete-failed = 指紋を削除できませんでした。
+users-finger-left-thumb = 左手の親指
+users-finger-left-index = 左手の人差し指
+users-finger-left-middle = 左手の中指
+users-finger-left-ring = 左手の薬指
+users-finger-left-little = 左手の小指
+users-finger-right-thumb = 右手の親指
+users-finger-right-index = 右手の人差し指
+users-finger-right-middle = 右手の中指
+users-finger-right-ring = 右手の薬指
+users-finger-right-little = 右手の小指
+
+## Adding a finger. "Swipe": for readers that a finger is drawn over.
+
+users-finger-title = 指を追加
+users-finger-which = どの指ですか?
+users-finger-hint = パスワードを求められることがあります。その後、この指でリーダーに数回触れてください。
+users-finger-hint-swipe = パスワードを求められることがあります。その後、この指をリーダーの上で数回滑らせてください。
+users-finger-cancel = キャンセル
+users-finger-start = 開始
+users-finger-waiting = リーダーを待っています。先にパスワードを求められることがあります。
+users-finger-ready = この指でリーダーに触れてから、離してください。
+users-finger-ready-swipe = この指をリーダーの上で滑らせてください。
+users-finger-passed = 読み取れました。指を離し、毎回少し位置を変えてもう一度触れてください。
+users-finger-passed-swipe = 読み取れました。もう一度指を滑らせてください。
+users-finger-again = 読み取れませんでした。もう一度お試しください。
+users-finger-too-short = 短すぎました。もう少し長く指を置いてください。
+users-finger-too-short-swipe = 短すぎました。指全体をゆっくり滑らせてください。
+users-finger-not-centered = 指がリーダーの中央にありませんでした。もう一度お試しください。
+users-finger-lift = 指を離してから、もう一度お試しください。
+users-finger-count = { $passed } / { $needed }
+users-finger-count-only = { $passed }
+users-finger-done = この指が登録されました。
+users-finger-another = 別の指を追加
+users-finger-close = 閉じる
+users-finger-not-allowed = 追加されませんでした: パスワードが必要です。
+users-finger-in-use = 別のプログラムがリーダーを使用しています。しばらくしてからもう一度お試しください。
+users-finger-duplicate = この指はすでに登録されています。別のユーザーの指として登録されている可能性もあります。
+users-finger-full = これ以上指を登録できません。先に 1 本削除してください。
+users-finger-no-reader = リーダーが見つからなくなりました。指は追加されませんでした。
+users-finger-failed = 指を追加できませんでした。もう一度お試しください。

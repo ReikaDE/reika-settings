@@ -80,6 +80,9 @@ public sealed class WindowTests
         // The password's dialog, by its button.
         if (shots is not null && page == "users" && output == "1280x800")
             maximized = $"click 668 435\nwait 1000\nkey 30\nwait 300\nscreenshot {Path.Combine(shots, $"{name}-password.png")}";
+        // The fingerprints are below.
+        if (shots is not null && page == "users")
+            maximized += $"\nwait 1500\nkey esc\nwait 500\nbutton 0 maximize\nwait 1500\nscreenshot {Path.Combine(shots, $"{name}-maximized.png")}\nwait 1500";
         using var comp = await HeadlessCompositor.StartAsync(program!, outputs: output.Split('+'), script: $"""
             wait-windows 1 30000
             wait 2500
@@ -157,6 +160,80 @@ public sealed class WindowTests
             Assert.DoesNotContain(texts, l => l.StartsWith("text: cut ", StringComparison.Ordinal));
             if (language == "qps-ploc")
                 Assert.DoesNotContain(texts, l => l.StartsWith("text: plain ", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Stop(app);
+        }
+    }
+
+    /// <summary>
+    /// A finger added with the keyboard, from the choice to the end. Every
+    /// text of the dialog is translated and whole. Screenshots of each step
+    /// with <c>REIKA_SHOTS</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("en-US", "night", "1280x800")]
+    [InlineData("ja-JP", "smog", "1920x1200*1.5")]
+    [InlineData("qps-ploc", "night", "1280x800")]
+    public async Task AFingerIsAdded(string language, string theme, string output)
+    {
+        var program = HeadlessCompositor.Program;
+        Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
+        string Shot(string name) => shots is null ? "" : $"screenshot {Path.Combine(shots, $"finger-{language}-{name}.png")}\nwait 1500";
+        // Maximized, the button is in view: the dialog's list, Cancel, Start.
+        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
+            wait-windows 1 30000
+            wait 2000
+            button 0 maximize
+            wait 1000
+            click 440 554
+            wait 1000
+            {Shot("choose")}
+            key tab
+            key tab
+            key enter
+            wait 2500
+            {Shot("touch")}
+            wait 120000
+            """, settings: Settings);
+        await using var bus = await PrivateBus.StartAsync();
+        using var connection = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await connection.ConnectAsync();
+        var accounts = new AccountStandIn(connection);
+        accounts.Users.Add(You("Case Operator"));
+        connection.AddMethodHandler(accounts);
+        await connection.RequestNameAsync(AccountStandIn.Name);
+        var reader = new FingerprintStandIn(connection) { Statuses = ["enroll-stage-passed"] };
+        reader.Knows("left-thumb");
+        reader.Knows("left-index-finger");
+        connection.AddMethodHandler(reader);
+        await connection.RequestNameAsync(FingerprintStandIn.Name);
+        var (app, said) = Start(comp, ["--session-bus", "none", "--page", "users", "--theme", theme, "--language", language, "--power-bus", bus.Address],
+            new Dictionary<string, string> { [Reika.UI.TextAudit.Variable] = "1" });
+        try
+        {
+            await WaitFor(said, app, l => l == "dialog FingerDialog");
+            var started = Stopwatch.StartNew();
+            while (!reader.Running)
+            {
+                Assert.True(started.Elapsed < TimeSpan.FromSeconds(20), string.Join('\n', said));
+                await Task.Delay(50, TestContext.Current.CancellationToken);
+            }
+            // Time for the picture, and for the check of the texts.
+            await Task.Delay(TimeSpan.FromSeconds(shots is null ? 2 : 5), TestContext.Current.CancellationToken);
+            reader.Say("enroll-stage-passed");
+            reader.Say("enroll-completed");
+            await WaitFor(said, app, l => l == "page users: add a finger: Done");
+            await Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+            lock (said)
+            {
+                Assert.DoesNotContain(said, l => l.StartsWith("text: cut ", StringComparison.Ordinal) || l.StartsWith("stderr: ", StringComparison.Ordinal));
+                if (language == "qps-ploc")
+                    Assert.DoesNotContain(said, l => l.StartsWith("text: plain ", StringComparison.Ordinal));
+            }
         }
         finally
         {
@@ -692,6 +769,11 @@ public sealed class WindowTests
             accounts.Users.Add(You("Case Operator"));
             connection.AddMethodHandler(accounts);
             await connection.RequestNameAsync(AccountStandIn.Name);
+            var reader = new FingerprintStandIn(connection) { Statuses = ["enroll-stage-passed"] };
+            reader.Knows("left-thumb");
+            reader.Knows("right-index-finger");
+            connection.AddMethodHandler(reader);
+            await connection.RequestNameAsync(FingerprintStandIn.Name);
         }
         else if (page == "bluetooth")
             await BluetoothStandIn.StartAsync(connection);

@@ -47,3 +47,59 @@ users-password-wallet = Your wallet with saved passwords still has the old one. 
 users-password-wallet-open = Change the wallet's password…
 users-password-wallet-failed = The wallet does not answer.
 users-password-close = Close
+
+## Your fingerprints. Shown only if the computer has a reader.
+
+users-fingerprints = Fingerprints
+users-fingers = Your fingers
+users-fingers-none = The reader does not know any of your fingers yet.
+users-fingers-add = Add finger…
+users-fingers-delete = Delete
+# For screen readers. $finger: the finger's name.
+users-fingers-delete-name = Delete: { $finger }
+users-fingers-delete-title = Delete this fingerprint?
+users-fingers-delete-text = The reader forgets this finger. You can add it again at any time.
+users-fingers-delete-not-allowed = Not deleted: this needs your password.
+users-fingers-delete-failed = The fingerprint was not deleted.
+users-finger-left-thumb = Left thumb
+users-finger-left-index = Left index finger
+users-finger-left-middle = Left middle finger
+users-finger-left-ring = Left ring finger
+users-finger-left-little = Left little finger
+users-finger-right-thumb = Right thumb
+users-finger-right-index = Right index finger
+users-finger-right-middle = Right middle finger
+users-finger-right-ring = Right ring finger
+users-finger-right-little = Right little finger
+
+## Adding a finger. "Swipe": for readers that a finger is drawn over.
+
+users-finger-title = Add a finger
+users-finger-which = Which finger?
+users-finger-hint = You may be asked for your password. After that, touch the reader several times with this finger.
+users-finger-hint-swipe = You may be asked for your password. After that, draw this finger over the reader several times.
+users-finger-cancel = Cancel
+users-finger-start = Start
+users-finger-waiting = Waiting for the reader. You may be asked for your password first.
+users-finger-ready = Touch the reader with this finger, then lift it.
+users-finger-ready-swipe = Draw this finger over the reader.
+users-finger-passed = Good. Lift the finger, then touch the reader again, a little differently each time.
+users-finger-passed-swipe = Good. Draw the finger over the reader again.
+users-finger-again = That could not be read. Try again.
+users-finger-too-short = That was too short. Leave the finger on the reader a little longer.
+users-finger-too-short-swipe = That was too short. Draw the whole finger over the reader, slowly.
+users-finger-not-centered = The finger was not in the middle of the reader. Try again.
+users-finger-lift = Lift the finger, then try again.
+# $passed and $needed: numbers of good touches.
+users-finger-count = { $passed } of { $needed }
+# When the reader does not say how many it needs.
+users-finger-count-only = { $passed }
+users-finger-done = The reader knows this finger now.
+users-finger-another = Add another
+users-finger-close = Close
+users-finger-not-allowed = Not added: this needs your password.
+users-finger-in-use = Another program is using the reader. Try again in a moment.
+users-finger-duplicate = The reader knows this finger already, perhaps for another user.
+users-finger-full = The reader has no room for another finger. Delete one first.
+users-finger-no-reader = The reader is no longer there. The finger was not added.
+users-finger-failed = The finger was not added. Try again.

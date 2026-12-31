@@ -6,6 +6,7 @@ using Reika.Desktop;
 using Reika.Services.Accounts;
 using Reika.Services.Audio;
 using Reika.Services.Bluetooth;
+using Reika.Services.Fingerprints;
 using Reika.Services.Network;
 using Reika.Services.Power;
 using Reika.Services.Time;
@@ -64,6 +65,9 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
 
     /// <summary>accountsservice, for the Users page.</summary>
     public Func<AccountService> Accounts { get; init; } = () => new AccountService(context: SynchronizationContext.Current);
+
+    /// <summary>fprintd, for your fingerprints on the Users page.</summary>
+    public Func<FingerprintService> Fingerprints { get; init; } = () => new FingerprintService(context: SynchronizationContext.Current);
 
     /// <summary>Changes your own password: from the present one to the next.</summary>
     public Func<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>, Task<PasswordOutcome>> ChangePassword { get; init; } = PasswordChange.RunAsync;

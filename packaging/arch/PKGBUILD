@@ -28,7 +28,8 @@ license=(GPL-3.0-or-later MIT)
 depends=(reika-comp reika-shell reika-session reika-theme reika-fonts
          glibc fontconfig icu cairo librsvg wayland libxkbcommon mesa libdrm
          libpulse xkeyboard-config accountsservice)
-optdepends=('power-profiles-daemon: power profiles on the Power page')
+optdepends=('power-profiles-daemon: power profiles on the Power page'
+            'fprintd: fingerprints on the Users page')
 makedepends=(git just dotnet-sdk-10.0 clang lld)
 checkdepends=(dbus)
 options=(!debug !lto)

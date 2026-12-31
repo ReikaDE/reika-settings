@@ -16,7 +16,7 @@ using L = Reika.Localization.Localization;
 namespace Reika.Settings.Pages;
 
 /// <summary>
-/// Users: your picture, name, and password. The picture and the name are
+/// Users: your picture, name, password, and fingerprints. The picture and the name are
 /// accountsservice's, so every program that asks it shows them; the password
 /// is changed by the system's own <c>passwd</c>. Nothing here needs an
 /// administrator, and no name is logged.
@@ -43,6 +43,7 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
     TextBlock _absent = null!;
     TextBlock _problem = null!;
     Control _section = null!;
+    FingerprintSection _fingerprints = null!;
     (string? File, DateTime Time)? _shown;
     string? _known;
     Func<string>? _said;
@@ -117,7 +118,12 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
 
         L.LanguageChanged += OnLanguage;
         _ = StartAsync(_service);
-        return new StackPanel { Children = { _absent, _section } };
+        _fingerprints = new FingerprintSection(Context);
+        // Without a reader, search does not find it.
+        _fingerprints.Found += (_, _) => Setting(() => Strings.UsersFingerprints, _fingerprints.Field);
+        var view = new StackPanel { Children = { _absent, _section, _fingerprints.View } };
+        view.AttachedToVisualTree += (_, _) => _fingerprints.Read();
+        return view;
     }
 
     void OnLanguage(object? sender, EventArgs e) => Dispatcher.UIThread.Post(Refresh);
@@ -134,6 +140,7 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
     {
         if (_service is null)
             return;
+        _fingerprints.Refresh();
         var you = You;
         _absent.IsVisible = _started && you is null;
         _section.IsVisible = you is not null;
@@ -257,7 +264,10 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
     {
         L.LanguageChanged -= OnLanguage;
         if (_service is { } service)
+        {
             _ = service.DisposeAsync();
+            _fingerprints.Close();
+        }
         _service = null;
     }
 
