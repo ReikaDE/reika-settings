@@ -15,7 +15,7 @@ namespace Reika.Settings.Pages;
 /// Adds a finger: which one, then one touch of the reader after the other,
 /// until the reader knows it. Closing it earlier keeps nothing.
 /// </summary>
-sealed class FingerDialog
+sealed class FingerDialog : StepDialog
 {
     /// <summary>With more touches than this, their number alone is shown.</summary>
     const int MostSteps = 30;
@@ -30,60 +30,24 @@ sealed class FingerDialog
     readonly TextBlock _count = new() { Name = "FingerCount", Classes = { "mono", "muted" }, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center };
     readonly Func<IReadOnlyList<Finger>> _known;
     readonly Func<Finger, Action<EnrollProgress>, CancellationToken, Task<FingerprintResult>> _enroll;
-    readonly Action _close;
     readonly bool _swipe;
     CancellationTokenSource? _adding;
-    bool _closed;
 
     /// <param name="reader">The reader.</param>
     /// <param name="known">The fingers it knows at the moment; one at least is not among them.</param>
     /// <param name="enroll">Has the reader learn a finger.</param>
     /// <param name="close">Closes the dialog; called once.</param>
     public FingerDialog(FingerprintState reader, Func<IReadOnlyList<Finger>> known, Func<Finger, Action<EnrollProgress>, CancellationToken, Task<FingerprintResult>> enroll, Action close)
+        : base("FingerDialog", "fingerprint", Strings.UsersFingerTitle, close)
     {
         _swipe = reader.Swipe;
         _known = known;
         _enroll = enroll;
-        _close = close;
         _problem.Res(TextBlock.ForegroundProperty, "Reika.Brush.Amber");
         _icon.Res(Icon.ForegroundProperty, "Reika.Brush.Cyan");
         AutomationProperties.SetName(_finger, Strings.UsersFingerWhich);
         AutomationProperties.SetLiveSetting(_step, AutomationLiveSetting.Polite);
-        View = new DialogCard { Name = "FingerDialog", Icon = "fingerprint", Header = Strings.UsersFingerTitle };
-        View.AddHandler(DialogCard.CloseRequestedEvent, (_, _) => Close());
         Choose(null);
-    }
-
-    public DialogCard View { get; }
-
-    static Button Answer(string name, string text, Action act, bool primary = false)
-    {
-        var button = new Button { Name = name, Content = text };
-        button.Classes.Set("primary", primary);
-        button.Click += (_, _) => act();
-        return button;
-    }
-
-    void Show(Control focus, Control[] content, params Button[] answers)
-    {
-        // A control has one place at a time.
-        (View.Content as Panel)?.Children.Clear();
-        var body = new StackPanel { Spacing = 10, Width = 340 };
-        body.Children.AddRange(content);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        actions.Children.AddRange(answers);
-        View.Content = body;
-        View.Actions = actions;
-        if (focus.IsLoaded)
-            focus.Focus();
-        else
-            focus.Loaded += Once;
-
-        void Once(object? sender, EventArgs e)
-        {
-            focus.Loaded -= Once;
-            focus.Focus();
-        }
     }
 
     /// <summary>Which finger; and what went wrong with the last one.</summary>
@@ -121,7 +85,7 @@ sealed class FingerDialog
         {
             _adding = null;
         }
-        if (_closed)
+        if (IsClosed)
             return;
         if (result == FingerprintResult.Done)
             Done(finger);
@@ -145,7 +109,7 @@ sealed class FingerDialog
 
     void Tell(EnrollProgress progress)
     {
-        if (_closed || _adding is null)
+        if (IsClosed || _adding is null)
             return;
         _step.Text = (progress.Step, _swipe) switch
         {
@@ -187,12 +151,5 @@ sealed class FingerDialog
         Show(close, [_icon, _name, text], answers);
     }
 
-    void Close()
-    {
-        if (_closed)
-            return;
-        _closed = true;
-        _adding?.Cancel();
-        _close();
-    }
+    protected override void Closing() => _adding?.Cancel();
 }

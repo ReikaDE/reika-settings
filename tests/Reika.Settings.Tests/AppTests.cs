@@ -64,6 +64,7 @@ public sealed class AppTests : IDisposable
             Wallet = _wallet is null ? null : new WalletPassword(_wallet),
             ChoosePicture = _ => Task.FromResult(_chosen),
             RuntimeFolder = _folder.Root,
+            HomesFolder = Path.Combine(_folder.Root, "home"),
             Network = () => new Reika.Services.Network.NetworkService(network ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Bluetooth = radios => new Reika.Services.Bluetooth.BluetoothService(bluetooth ?? "unix:path=" + Nowhere, SynchronizationContext.Current, radios),
             Sys = Path.Combine(_folder.Root, "sys"),
@@ -1267,6 +1268,256 @@ public sealed class AppTests : IDisposable
             window.Close();
         });
     }
+
+    /// <summary>The Users page with other users, in a window; their rows' texts.</summary>
+    async Task WithUsers(int you, Action<SettingsWindow, AccountStandIn, SessionsStandIn, Func<string[]>> check)
+    {
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        await using var bus = await PrivateBus.StartAsync();
+        using var standIns = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await standIns.ConnectAsync();
+        var sessions = new SessionsStandIn();
+        standIns.AddMethodHandler(sessions);
+        await standIns.RequestNameAsync(SessionsStandIn.Name);
+        var accounts = await Accounts(standIns, you);
+        accounts.Users.Add(new StandInUser { Uid = 1001, Login = "molly", Name = "Molly Millions", Type = 1 - you });
+        await Run(() =>
+        {
+            using var context = Context(accounts: bus.Address);
+            var window = new SettingsWindow(context, Program.Pages(context), "users");
+            window.Show();
+            var list = Named<StackPanel>(window.Current.View, "OtherUsers");
+            Until(() => list.Children.Count == 1, "the other user");
+            check(window, accounts, sessions, () => [.. list.GetLogicalDescendants().OfType<TextBlock>().Where(t => t.Parent is StackPanel).Select(t => t.Text!)]);
+            window.Close();
+        });
+    }
+
+    static void TypeInto(PasswordField field, string text)
+    {
+        field.Focus();
+        field.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = text });
+    }
+
+    [Fact]
+    public Task TheUsersPageAddsAUser() => WithUsers(1, (window, accounts, _, rows) =>
+    {
+        var view = window.Current.View;
+        var layer = Named<Panel>(window, "Dialog");
+        Assert.Equal(["Molly Millions", "Standard"], rows());
+        Click(Named<Button>(view, "AddUser"));
+        Settle();
+        var card = Named<DialogCard>(layer, "AddUserDialog");
+        var (name, login) = (Named<TextBox>(card, "NewName"), Named<TextBox>(card, "NewLogin"));
+        var (next, again) = (Named<PasswordField>(card, "NewPassword"), Named<PasswordField>(card, "NewPasswordAgain"));
+        var problem = Named<TextBlock>(card, "AddUserProblem");
+        var add = Action(card, "AddUserNow");
+        Assert.True(name.IsFocused);
+
+        // The login name follows the name, until it is typed.
+        foreach (var (typed, suggested) in new[] { ("Dixie", "dixie"), ("ディクシー", ""), ("Dixie Flatline", "dixie") })
+        {
+            name.Text = typed;
+            Settle();
+            Assert.Equal(suggested, login.Text ?? "");
+        }
+        login.Text = "molly";
+        name.Text = "Dixie McCoy";
+        Settle();
+        Assert.Equal("molly", login.Text);
+        TypeInto(next, "flatline");
+        Assert.False(add.IsEnabled);
+        TypeInto(again, "flatlime");
+        foreach (var (typed, can) in new[] { ("Molly", false), ("1molly", false), ("", false), ("molly", true) })
+        {
+            login.Text = typed;
+            Settle();
+            Assert.Equal(can, add.IsEnabled);
+        }
+
+        // Taken; a deleted user's folder; and not the same password twice: nothing is asked for.
+        Click(add);
+        Assert.StartsWith("This name for signing in is taken", problem.Text, StringComparison.Ordinal);
+        Directory.CreateDirectory(Path.Combine(_folder.Root, "home", "finn"));
+        login.Text = "finn";
+        Settle();
+        Click(add);
+        Assert.StartsWith("The folder ", problem.Text, StringComparison.Ordinal);
+        login.Text = "dixie";
+        Settle();
+        Click(add);
+        Assert.StartsWith("The new passwords are not the same", problem.Text, StringComparison.Ordinal);
+        Assert.Equal((8, 0), (next.Length, again.Length));
+        Assert.Empty(accounts.Calls);
+
+        // Not allowed: what is typed stays.
+        TypeInto(again, "flatline");
+        accounts.Refuse = ("CreateUser", "org.freedesktop.Accounts.Error.PermissionDenied");
+        Click(add);
+        Assert.StartsWith("Waiting", problem.Text, StringComparison.Ordinal);
+        card.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(DialogCard.CloseRequestedEvent));
+        Assert.True(layer.IsVisible);
+        Until(() => problem.Text!.StartsWith("Not added", StringComparison.Ordinal), "refused");
+        Assert.Equal((8, 8), (next.Length, again.Length));
+
+        accounts.Refuse = null;
+        Named<CheckBox>(card, "NewAdministrator").IsChecked = true;
+        Click(add);
+        Until(() => !layer.IsVisible, "added");
+        Assert.Equal(["Dixie McCoy", "Administrator", "Molly Millions", "Standard"], rows());
+        Assert.Equal(0, next.Length);
+        var dixie = accounts.Users[^1];
+        Assert.Equal(("dixie", 1, false), (dixie.Login, dixie.Type, dixie.Locked));
+        Assert.StartsWith("$", dixie.Hash, StringComparison.Ordinal);
+        Until(() => Named<Button>(view, "AddUser").IsFocused, "the keyboard is back");
+
+        // Added, but without the password: it says so, and the row, too.
+        accounts.Refuse = ("SetPassword", "org.freedesktop.Accounts.Error.PermissionDenied");
+        Click(Named<Button>(view, "AddUser"));
+        Settle();
+        card = Named<DialogCard>(layer, "AddUserDialog");
+        Named<TextBox>(card, "NewName").Text = "Riviera";
+        TypeInto(Named<PasswordField>(card, "NewPassword"), "x");
+        TypeInto(Named<PasswordField>(card, "NewPasswordAgain"), "x");
+        Settle();
+        Click(Action(card, "AddUserNow"));
+        Until(() => card.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Name == "AddedNoPassword"), "without a password");
+        Click(Action(card, "CloseAddUser"));
+        Until(() => rows().Contains("Has no password and cannot sign in"), "the row");
+    });
+
+    [Fact]
+    public Task TheUsersPageManagesAUser() => WithUsers(1, (window, accounts, sessions, rows) =>
+    {
+        var view = window.Current.View;
+        var layer = Named<Panel>(window, "Dialog");
+        var yours = Named<Button>(view, "ChangeYourType");
+        // The only administrator is you.
+        Assert.False(yours.IsVisible);
+        Assert.True(Named<TextBlock>(view, "LastAdministrator").IsVisible);
+        Named<Button>(view, "ManageUser").Focus();
+        Click(Named<Button>(view, "ManageUser"));
+        // At once, before the dialog is laid out.
+        Assert.Equal("ManageUserDialog", (window.FocusManager?.GetFocusedElement() as Control)?.Name);
+        Settle();
+        var card = Named<DialogCard>(layer, "ManageUserDialog");
+        Button On(string name) => card.GetLogicalDescendants().OfType<Button>().First(b => b.Name == name);
+        string? Problem() => Named<TextBlock>(card, "ManageProblem") is { IsVisible: true } p ? p.Text : null;
+        var molly = accounts.Users[1];
+
+        // Tab stays in the dialog, both ways around.
+        Until(() => Action(card, "CloseManage").IsFocused, "the dialog has the keyboard");
+        foreach (var (key, order) in new[] { (RawInputModifiers.None, new[] { "ChangeType", "GivePassword", "DeleteUser", "CloseManage", "ChangeType" }), (RawInputModifiers.Shift, ["CloseManage", "DeleteUser", "GivePassword"]) })
+        {
+            foreach (var name in order)
+            {
+                window.KeyPress(Key.Tab, key, PhysicalKey.Tab, null);
+                Settle();
+                Assert.Equal(name, (window.FocusManager?.GetFocusedElement() as Control)?.Name);
+            }
+        }
+
+        // An administrator; then you may be a standard user.
+        Click(On("ChangeType"));
+        Until(() => card.IsEnabled && On("ChangeType").Content as string == "Make standard", "an administrator");
+        Assert.Equal(1, molly.Type);
+        Assert.True(yours.IsVisible);
+        accounts.Refuse = ("", "org.freedesktop.Accounts.Error.PermissionDenied");
+        Click(On("ChangeType"));
+        Until(() => Problem()?.StartsWith("Not changed: this needs", StringComparison.Ordinal) == true, "refused");
+        accounts.Refuse = null;
+        Assert.Equal(1, molly.Type);
+
+        // A new password, typed twice.
+        Click(On("GivePassword"));
+        Settle();
+        var (next, again) = (Named<PasswordField>(card, "NewPassword"), Named<PasswordField>(card, "NewPasswordAgain"));
+        Assert.True(next.IsFocused);
+        TypeInto(next, "steppin");
+        TypeInto(again, "razor");
+        Click(Action(card, "SetUserPassword"));
+        Assert.StartsWith("The new passwords are not the same", Problem(), StringComparison.Ordinal);
+        Assert.Null(molly.Hash);
+        TypeInto(again, "steppin");
+        Click(Action(card, "SetUserPassword"));
+        Until(() => card.IsEnabled && card.GetLogicalDescendants().OfType<Button>().Any(b => b.Name == "GivePassword"), "set");
+        Assert.StartsWith("$", molly.Hash, StringComparison.Ordinal);
+        Assert.Equal((0, 0), (next.Length, again.Length));
+
+        // Signed in: not deleted.
+        sessions.SignedIn.Add(1001);
+        Click(On("DeleteUser"));
+        Settle();
+        Assert.True(Action(card, "Back").IsFocused);
+        Click(Action(card, "DeleteNow"));
+        Until(() => Problem()?.StartsWith("Not deleted: this user is signed in", StringComparison.Ordinal) == true, "signed in");
+        Assert.DoesNotContain(accounts.Calls, c => c.StartsWith("DeleteUser", StringComparison.Ordinal));
+        sessions.SignedIn.Clear();
+
+        // With the files: asked twice, and can still be left.
+        Click(On("DeleteUser"));
+        Settle();
+        Named<CheckBox>(card, "DeleteFiles").IsChecked = true;
+        Click(Action(card, "DeleteNow"));
+        Settle();
+        Assert.True(Action(card, "Back").IsFocused);
+        Click(Action(card, "Back"));
+        Settle();
+        Click(On("DeleteUser"));
+        Settle();
+        Assert.False(Named<CheckBox>(card, "DeleteFiles").IsChecked);
+        Named<CheckBox>(card, "DeleteFiles").IsChecked = true;
+        Click(Action(card, "DeleteNow"));
+        Settle();
+        Assert.Equal(2, accounts.Users.Count);
+        Click(Action(card, "DeleteWithFiles"));
+        Until(() => !layer.IsVisible, "deleted");
+        Assert.Equal("DeleteUser with files", accounts.Calls[^1]);
+        Assert.Empty(rows());
+        // Nobody is added until accountsservice has noticed.
+        var add = Named<Button>(view, "AddUser");
+        Assert.False(add.IsEnabled);
+        Until(() => add.IsEnabled && add.IsFocused, "ready again");
+        Assert.False(yours.IsVisible);
+        Assert.True(Named<TextBlock>(view, "NoOtherUsers").IsVisible);
+    });
+
+    /// <summary>The last administrator is another one: nothing is offered that would leave none.</summary>
+    [Fact]
+    public Task TheUsersPageKeepsAnAdministrator() => WithUsers(0, (window, accounts, _, rows) =>
+    {
+        var view = window.Current.View;
+        var layer = Named<Panel>(window, "Dialog");
+        Assert.Equal(["Molly Millions", "Administrator"], rows());
+        Click(Named<Button>(view, "ManageUser"));
+        Settle();
+        var card = Named<DialogCard>(layer, "ManageUserDialog");
+        Button On(string name) => card.GetLogicalDescendants().OfType<Button>().First(b => b.Name == name);
+        Assert.Equal((false, true, false), (On("ChangeType").IsEnabled, On("GivePassword").IsEnabled, On("DeleteUser").IsEnabled));
+
+        // You become one, with the administrator's password; the open dialog follows.
+        var yours = Named<Button>(view, "ChangeYourType");
+        Click(yours);
+        Until(() => accounts.Users[0].Type == 1 && On("ChangeType").IsEnabled, "two administrators");
+        // Gone meanwhile: the dialog closes.
+        var molly = accounts.Users[1];
+        accounts.Users.Remove(molly);
+        accounts.Changed(molly);
+        Until(() => !layer.IsVisible, "gone");
+
+        // A standard user again: only with another administrator, and asked first.
+        Assert.False(yours.IsVisible);
+        accounts.Users.Add(molly);
+        accounts.Changed(molly);
+        Until(() => yours.IsVisible, "another administrator");
+        Click(yours);
+        Settle();
+        card = Named<DialogCard>(layer, "StandardDialog");
+        Assert.True(Action(card, "Keep").IsFocused);
+        Click(Action(card, "Confirm"));
+        Until(() => Named<TextBlock>(view, "AccountType").Text == "Standard", "standard");
+        Assert.Equal(0, accounts.Users[0].Type);
+    });
 
     /// <summary>The Users page with a reader, in a window; the fingers' rows by their names.</summary>
     async Task WithAReader(Action<FingerprintStandIn> prepare, Action<SettingsWindow, FingerprintStandIn, Func<string[]>> check)

@@ -34,6 +34,7 @@ sealed class SettingsWindow : Window
     readonly TextBlock _pageTitle;
     readonly Border _footer;
     readonly Panel _dialog;
+    readonly Control _under;
     readonly List<Button> _results = [];
     SettingsPage _page;
 
@@ -125,6 +126,9 @@ sealed class SettingsWindow : Window
         // A dialog covers the window: a scrim, and the card in the middle.
         _dialog = new Panel { Name = "Dialog", IsVisible = false };
         _dialog.Res(Panel.BackgroundProperty, "Reika.Brush.Scrim");
+        // Tab goes around in the dialog, and never to the page under it.
+        KeyboardNavigation.SetTabNavigation(_dialog, KeyboardNavigationMode.Cycle);
+        _under = root;
         Content = new Panel { Children = { root, _dialog } };
         _context.ShowDialog = ShowDialog;
         _context.OpenPage = Open;
@@ -300,9 +304,14 @@ sealed class SettingsWindow : Window
         {
             dialog.HorizontalAlignment = HorizontalAlignment.Center;
             dialog.VerticalAlignment = VerticalAlignment.Center;
+            // It takes the keyboard for Escape, but there is nothing to do on the card itself.
+            KeyboardNavigation.SetIsTabStop(dialog, false);
             _dialog.Children.Add(dialog);
         }
         _dialog.IsVisible = dialog is not null;
+        KeyboardNavigation.SetTabNavigation(_under, dialog is null ? KeyboardNavigationMode.Continue : KeyboardNavigationMode.None);
+        // At once: what is typed before the dialog puts it somewhere is not for the page.
+        dialog?.Focus();
         Log.Write(dialog is null ? "dialog closed" : $"dialog {dialog.Name}");
     }
 

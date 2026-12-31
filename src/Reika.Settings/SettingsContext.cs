@@ -78,6 +78,9 @@ sealed class SettingsContext(SettingsSource comp, SettingsSource shell, XdgEnvir
     /// <summary>Asks for a picture's file, from the control's window.</summary>
     public Func<Control, Task<string?>> ChoosePicture { get; init; } = PictureFile.ChooseAsync;
 
+    /// <summary>Where new users' folders are made.</summary>
+    public string HomesFolder { get; init; } = "/home";
+
     /// <summary>For a file that is needed for a moment: only this user can read what is in it.</summary>
     public string RuntimeFolder { get; init; } = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } runtime ? runtime : Path.GetTempPath();
 

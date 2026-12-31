@@ -103,3 +103,52 @@ users-finger-duplicate = The reader knows this finger already, perhaps for anoth
 users-finger-full = The reader has no room for another finger. Delete one first.
 users-finger-no-reader = The reader is no longer there. The finger was not added.
 users-finger-failed = The finger was not added. Try again.
+
+## The other users, and account types
+
+users-others = Other users
+# The label beside the list.
+users-others-list = Users
+users-others-none = There is nobody else on this computer.
+users-add = Add user…
+users-manage = Manage…
+# For screen readers. $name: the user's name.
+users-manage-name = Manage: { $name }
+users-manage-title = Manage user
+# In place of the account type: a user who cannot sign in.
+users-no-password = Has no password and cannot sign in
+users-make-administrator = Make administrator
+users-make-standard = Make standard
+# Your own account; a question follows.
+users-be-standard = Make standard…
+users-be-standard-title = Make your account standard?
+users-be-standard-text = After this, changing the system needs another administrator's password, also to make you an administrator again.
+users-last-administrator = This is the last administrator who can sign in. Make somebody else an administrator first.
+users-last-administrator-you = You are the last administrator who can sign in. Make somebody else an administrator first to change this.
+users-waiting = Waiting. You may be asked for a password.
+users-not-allowed-administrator = Not changed: this needs an administrator's password.
+users-give-password = New password…
+users-give-password-hint = Tell them the new password. A wallet with their saved passwords keeps the old one.
+users-delete-label = Delete this user
+users-delete = Delete…
+users-delete-text = After this, they cannot sign in anymore.
+users-delete-files = Also delete all their files
+users-delete-keep-hint = Their files stay on this computer. The next user you add may be able to open them.
+users-delete-now = Delete user
+users-delete-files-text = Everything in this user's home folder is deleted, too. It cannot be brought back.
+users-delete-files-now = Delete user and files
+users-delete-signed-in = Not deleted: this user is signed in. They have to sign out first.
+
+## Adding a user
+
+users-add-title = Add a user
+users-add-login = Name for signing in
+users-add-login-hint = Lowercase letters a to z, digits, - and _. It cannot be changed later.
+users-add-administrator = Administrator: may change the system
+users-add-now = Add user
+users-add-exists = This name for signing in is taken. Choose another one.
+# $folder: the folder's path.
+users-add-folder = The folder { $folder } is there already, perhaps from a deleted user. Choose another name for signing in.
+users-add-not-allowed = Not added: this needs an administrator's password.
+users-add-no-password = The user is added, but has no password yet and cannot sign in. Give them one with "Manage…".
+users-add-failed = The user was not added.

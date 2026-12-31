@@ -16,10 +16,10 @@ using L = Reika.Localization.Localization;
 namespace Reika.Settings.Pages;
 
 /// <summary>
-/// Users: your picture, name, password, and fingerprints. The picture and the name are
+/// Users: your picture, name, password, and fingerprints, and the other users. The picture and the name are
 /// accountsservice's, so every program that asks it shows them; the password
-/// is changed by the system's own <c>passwd</c>. Nothing here needs an
-/// administrator, and no name is logged.
+/// is changed by the system's own <c>passwd</c>. Your account type and the
+/// other users need an administrator. No name is logged.
 /// </summary>
 sealed class UsersPage(SettingsContext context) : SettingsPage(context)
 {
@@ -39,11 +39,14 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
     TextBox _fullName = null!;
     Button _save = null!;
     TextBlock _type = null!;
+    Button _changeType = null!;
+    TextBlock _last = null!;
     Button _password = null!;
     TextBlock _absent = null!;
     TextBlock _problem = null!;
     Control _section = null!;
     FingerprintSection _fingerprints = null!;
+    OtherUsersSection _others = null!;
     (string? File, DateTime Time)? _shown;
     string? _known;
     Func<string>? _said;
@@ -103,7 +106,12 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
         _save = new Button { Name = "SaveName" };
         _save.Bind(ContentControl.ContentProperty, L.Observe(() => Strings.UsersNameSave));
         _save.Click += (_, _) => SaveName();
-        _type = new TextBlock { Name = "AccountType", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
+        _type = new TextBlock { Name = "AccountType", VerticalAlignment = VerticalAlignment.Center };
+        _changeType = new Button { Name = "ChangeYourType", VerticalAlignment = VerticalAlignment.Center };
+        _changeType.Click += (_, _) => ChangeType();
+        _last = Ui.Text(() => Strings.UsersLastAdministratorYou, "hint");
+        _last.Name = "LastAdministrator";
+        _last.FontSize = 12;
         _password = new Button { Name = "ChangePassword" };
         _password.Bind(ContentControl.ContentProperty, L.Observe(() => Strings.UsersPasswordChange));
         _password.Click += (_, _) => ChangePassword();
@@ -113,7 +121,11 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
             _problem,
             Setting(() => Strings.UsersName, Ui.Field(() => Strings.UsersName,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _fullName, _save } }, () => Strings.UsersNameHint)),
-            Setting(() => Strings.UsersType, Ui.Field(() => Strings.UsersType, _type)),
+            Setting(() => Strings.UsersType, Ui.Field(() => Strings.UsersType, new StackPanel
+            {
+                Spacing = 6,
+                Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { _type, _changeType } }, _last },
+            })),
             Setting(() => Strings.UsersPassword, Ui.Field(() => Strings.UsersPassword, _password)));
 
         L.LanguageChanged += OnLanguage;
@@ -122,7 +134,9 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
         // Without a reader, search does not find it.
         _fingerprints.Found += (_, _) => Setting(() => Strings.UsersFingerprints, _fingerprints.Field);
         _fingerprints.Read();
-        var view = new StackPanel { Children = { _absent, _section, _fingerprints.View } };
+        _others = new OtherUsersSection(Context, _service);
+        Setting(() => Strings.UsersOthers, _others.Field);
+        var view = new StackPanel { Children = { _absent, _section, _fingerprints.View, _others.View } };
         view.AttachedToVisualTree += (_, _) => _fingerprints.Read();
         return view;
     }
@@ -142,6 +156,7 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
         if (_service is null)
             return;
         _fingerprints.Refresh();
+        _others.Refresh();
         var you = You;
         _absent.IsVisible = _started && you is null;
         _section.IsVisible = you is not null;
@@ -164,6 +179,10 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
             _fullName.Text = you.Name;
         }
         _type.Text = you.IsAdministrator ? Strings.UsersTypeAdministrator : Strings.UsersTypeStandard;
+        _changeType.Content = you.IsAdministrator ? Strings.UsersBeStandard : Strings.UsersMakeAdministrator;
+        _last.IsVisible = _service.State.IsLastAdministrator(you);
+        _changeType.IsVisible = !_last.IsVisible;
+        _changeType.IsEnabled = !_busy;
         _choose.IsEnabled = _remove.IsEnabled = _fullName.IsEnabled = !_busy;
         // One from ~/.face was not set here, and is not removed here.
         _remove.IsVisible = you.Picture is { } picture && Path.GetFileName(picture) != ".face";
@@ -244,9 +263,48 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
             AccountResult.Done => null,
             null => () => Strings.UsersPictureUnreadable,
             AccountResult.NotAllowed => () => Strings.UsersNotAllowed,
+            AccountResult.LastAdministrator => () => Strings.UsersLastAdministratorYou,
             _ => () => Strings.UsersFailed,
         };
         Refresh();
+    }
+
+    void ChangeType()
+    {
+        if (You is not { } you)
+            return;
+        if (!you.IsAdministrator)
+        {
+            Set("account type", (service, now) => service.SetAdministratorAsync(now, true));
+            return;
+        }
+        // Only another administrator can undo this.
+        if (Context.ShowDialog is not { } show)
+            return;
+        var keep = new Button { Name = "Keep", Content = Strings.UsersPasswordCancel };
+        var standard = new Button { Name = "Confirm", Classes = { "primary" }, Content = Strings.UsersMakeStandard };
+        void Close()
+        {
+            show(null);
+            _changeType.Focus();
+        }
+        var card = new DialogCard
+        {
+            Name = "StandardDialog",
+            Tone = DialogTone.Attention,
+            Header = Strings.UsersBeStandardTitle,
+            Content = new TextBlock { Text = Strings.UsersBeStandardText, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 },
+            Actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { keep, standard } },
+        };
+        card.AddHandler(DialogCard.CloseRequestedEvent, (_, _) => Close());
+        keep.Click += (_, _) => Close();
+        standard.Click += (_, _) =>
+        {
+            Close();
+            Set("account type", (service, now) => service.SetAdministratorAsync(now, false));
+        };
+        keep.Loaded += (_, _) => keep.Focus();
+        show(card);
     }
 
     void ChangePassword()

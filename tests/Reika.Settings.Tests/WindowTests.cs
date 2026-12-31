@@ -191,7 +191,7 @@ public sealed class WindowTests
             wait 2000
             button 0 maximize
             wait 1000
-            click 440 554
+            click 440 572
             wait 1000
             {Shot("choose")}
             key tab
@@ -235,6 +235,116 @@ public sealed class WindowTests
                 Assert.DoesNotContain(said, l => l.StartsWith("text: cut ", StringComparison.Ordinal) || l.StartsWith("stderr: ", StringComparison.Ordinal));
                 if (language == "qps-ploc")
                     Assert.DoesNotContain(said, l => l.StartsWith("text: plain ", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            Stop(app);
+        }
+    }
+
+    /// <summary>
+    /// A user added, and another one deleted with their files, with the
+    /// keyboard alone in the dialogs. Every text is translated and whole.
+    /// Screenshots of each step with <c>REIKA_SHOTS</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("en-US", "night", "1280x800")]
+    [InlineData("ja-JP", "smog", "1920x1200*1.5")]
+    [InlineData("qps-ploc", "night", "1280x800")]
+    public async Task UsersAreAddedAndDeleted(string language, string theme, string output)
+    {
+        // As in CI: the page never shows root, so it looks different there.
+        Assert.SkipWhen(You("").Uid == 0, "Runs as root.");
+        var program = HeadlessCompositor.Program;
+        Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
+        string Shot(string name) => shots is null ? "wait 600" : $"screenshot {Path.Combine(shots, $"user-{language}-{name}.png")}\nwait 1500";
+        const string back = "key shift down\nkey tab\nkey shift up";
+        // Without a reader, the buttons are in view. Typed: a name, then "hi" twice.
+        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
+            wait-windows 1 30000
+            wait 2000
+            button 0 maximize
+            wait 1000
+            click 440 579
+            wait 1000
+            key 44
+            key 24
+            key 18
+            key enter
+            key enter
+            key 35
+            key 23
+            key enter
+            key 35
+            key 23
+            {Shot("add")}
+            key enter
+            wait 1500
+            click 800 529
+            wait 1000
+            {Shot("manage")}
+            {back}
+            {back}
+            {back}
+            key enter
+            wait 1000
+            {back}
+            {back}
+            key enter
+            wait 500
+            {Shot("password")}
+            key tab
+            key tab
+            key enter
+            wait 500
+            {back}
+            key enter
+            wait 500
+            {Shot("delete")}
+            {back}
+            key 57
+            key tab
+            key tab
+            key enter
+            wait 500
+            {Shot("files")}
+            key tab
+            key enter
+            wait 120000
+            """, settings: Settings);
+        await using var bus = await PrivateBus.StartAsync();
+        using var connection = new Tmds.DBus.Protocol.DBusConnection(bus.Address);
+        await connection.ConnectAsync();
+        var accounts = new AccountStandIn(connection);
+        accounts.Users.Add(You("Case Operator"));
+        accounts.Users.Add(new StandInUser { Uid = 60001, Login = "molly", Name = "Molly Millions", Type = 1 });
+        accounts.Users.Add(new StandInUser { Uid = 60002, Login = "dixie", Name = "Dixie Flatline", Locked = true });
+        connection.AddMethodHandler(accounts);
+        await connection.RequestNameAsync(AccountStandIn.Name);
+        connection.AddMethodHandler(new SessionsStandIn());
+        await connection.RequestNameAsync(SessionsStandIn.Name);
+        var (app, said) = Start(comp, ["--session-bus", "none", "--page", "users", "--theme", theme, "--language", language, "--power-bus", bus.Address],
+            new Dictionary<string, string> { [Reika.UI.TextAudit.Variable] = "1" });
+        try
+        {
+            await WaitFor(said, app, l => l == "page users: add a user: Done");
+            Assert.Contains(accounts.Users, u => u is { Login: "zoe", Name: "zoe", Type: 0, Hash: not null });
+            await WaitFor(said, app, l => l == "page users: delete a user with files: Done");
+            await Task.Delay(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+            Assert.Equal(["operator", "dixie", "zoe"], accounts.Users.Select(u => u.Login));
+            Assert.Equal("DeleteUser with files", accounts.Calls[^1]);
+            // Three back from "Close": the account type.
+            Assert.Contains("SetAccountType", accounts.Calls);
+            lock (said)
+            {
+                Assert.DoesNotContain(said, l => l.StartsWith("text: cut ", StringComparison.Ordinal) || l.StartsWith("stderr: ", StringComparison.Ordinal));
+                if (language == "qps-ploc")
+                    Assert.DoesNotContain(said, l => l.StartsWith("text: plain ", StringComparison.Ordinal));
+                // Nobody's name is in the log.
+                Assert.DoesNotContain(said, l => l.StartsWith("page users", StringComparison.Ordinal) && (l.Contains("zoe", StringComparison.Ordinal) || l.Contains("molly", StringComparison.OrdinalIgnoreCase)));
             }
         }
         finally
@@ -769,6 +879,8 @@ public sealed class WindowTests
         {
             var accounts = new AccountStandIn(connection);
             accounts.Users.Add(You("Case Operator"));
+            accounts.Users.Add(new StandInUser { Uid = 60001, Login = "molly", Name = "Molly Millions", Type = 1 });
+            accounts.Users.Add(new StandInUser { Uid = 60002, Login = "dixie", Name = "Dixie Flatline", Locked = true });
             connection.AddMethodHandler(accounts);
             await connection.RequestNameAsync(AccountStandIn.Name);
             var reader = new FingerprintStandIn(connection) { Statuses = ["enroll-stage-passed"] };
