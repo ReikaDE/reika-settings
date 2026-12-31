@@ -121,6 +121,7 @@ sealed class UsersPage(SettingsContext context) : SettingsPage(context)
         _fingerprints = new FingerprintSection(Context);
         // Without a reader, search does not find it.
         _fingerprints.Found += (_, _) => Setting(() => Strings.UsersFingerprints, _fingerprints.Field);
+        _fingerprints.Read();
         var view = new StackPanel { Children = { _absent, _section, _fingerprints.View } };
         view.AttachedToVisualTree += (_, _) => _fingerprints.Read();
         return view;

@@ -213,6 +213,8 @@ sealed class SettingsWindow : Window
         var list = new StackPanel { Spacing = 2 };
         foreach (var page in _pages)
         {
+            // A page names its settings when it is built: the first search builds the rest.
+            _ = page.View;
             var matches = page.Settings.Where(s => s.Name().Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToList();
             if (page.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) && matches.Count == 0)
                 matches.Add(new SettingEntry(() => page.Title, page.View));

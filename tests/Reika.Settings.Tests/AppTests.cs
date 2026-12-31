@@ -176,6 +176,10 @@ public sealed class AppTests : IDisposable
             Assert.Equal(2, results.Count);
             Assert.Contains("first", results[0].Classes);
 
+            // A page that was not opened yet.
+            search.Text = "speed";
+            Assert.Contains(window.GetLogicalDescendants().OfType<Button>(), b => b.Classes.Contains("result"));
+
             search.Text = "zzzz";
             Assert.DoesNotContain(window.GetLogicalDescendants().OfType<Button>(), b => b.Classes.Contains("result"));
 
