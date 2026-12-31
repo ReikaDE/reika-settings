@@ -178,6 +178,8 @@ public sealed class WindowTests
     [InlineData("qps-ploc", "night", "1280x800")]
     public async Task AFingerIsAdded(string language, string theme, string output)
     {
+        // As in CI: the page never shows root, so it looks different there.
+        Assert.SkipWhen(You("").Uid == 0, "Runs as root.");
         var program = HeadlessCompositor.Program;
         Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
         Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");

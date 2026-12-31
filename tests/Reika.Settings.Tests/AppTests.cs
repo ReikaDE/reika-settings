@@ -57,7 +57,7 @@ public sealed class AppTests : IDisposable
             Audio = () => new Reika.Services.Audio.AudioMixer(SynchronizationContext.Current, "Reika Settings tests", audio ?? "unix:" + Nowhere),
             Power = () => new Reika.Services.Power.PowerService(power ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             Time = () => new Reika.Services.Time.TimeService(time ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
-            Accounts = () => new Reika.Services.Accounts.AccountService(accounts ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
+            Accounts = () => new Reika.Services.Accounts.AccountService(accounts ?? "unix:path=" + Nowhere, SynchronizationContext.Current, uid: You),
             Fingerprints = () => new Reika.Services.Fingerprints.FingerprintService(accounts ?? "unix:path=" + Nowhere, SynchronizationContext.Current),
             // Never the user's password, wallet, or files.
             ChangePassword = (present, next) => _passwd(System.Text.Encoding.UTF8.GetString(present.Span), System.Text.Encoding.UTF8.GetString(next.Span)),
@@ -1074,13 +1074,14 @@ public sealed class AppTests : IDisposable
     static async Task<AccountStandIn> Accounts(Tmds.DBus.Protocol.DBusConnection connection, int type = 1)
     {
         var accounts = new AccountStandIn(connection);
-        accounts.Users.Add(new StandInUser { Uid = Uid(), Login = "operator", Name = "Case Operator", Type = type });
+        accounts.Users.Add(new StandInUser { Uid = You, Login = "operator", Name = "Case Operator", Type = type });
         connection.AddMethodHandler(accounts);
         await connection.RequestNameAsync(AccountStandIn.Name);
         return accounts;
     }
 
-    static uint Uid() => uint.Parse(File.ReadLines("/proc/self/status").First(l => l.StartsWith("Uid:", StringComparison.Ordinal)).Split('\t')[1], System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>The user of these tests, whoever runs them: CI does as root, which is never shown.</summary>
+    const uint You = 1000;
 
     [Fact]
     public async Task TheUsersPageChangesYourPictureAndName()
