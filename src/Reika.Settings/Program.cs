@@ -51,7 +51,7 @@ public static class Program
         FirstPage = page;
         AudioServer = Option(args, "--audio-server") is { } audio ? audio == "none" ? Nowhere : audio : null;
         PowerBus = Option(args, "--power-bus") is { } power ? power == "none" ? "unix:path=" + Nowhere[5..] : power : null;
-        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        return BuildAvaloniaApp().RunReika(args);
     }
 
     internal static string? Bus { get; private set; }

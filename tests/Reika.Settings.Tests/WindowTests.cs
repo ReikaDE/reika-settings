@@ -243,31 +243,20 @@ public sealed class WindowTests
         }
     }
 
-    /// <summary>
-    /// A user added, and another one deleted with their files, with the
-    /// keyboard alone in the dialogs. Every text is translated and whole.
-    /// Screenshots of each step with <c>REIKA_SHOTS</c>.
-    /// </summary>
+    const string TabBack = "key shift down\nkey tab\nkey shift up";
+
+    /// <summary>A screenshot with <c>REIKA_SHOTS</c>; else only the time for it.</summary>
+    static string UserShot(string language, string name) => Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } shots
+        ? $"screenshot {Path.Combine(shots, $"user-{language}-{name}.png")}\nwait 1500" : "wait 600";
+
+    /// <summary>A user added with the keyboard alone in the dialog.</summary>
     [Theory]
     [InlineData("en-US", "night", "1280x800")]
     [InlineData("ja-JP", "smog", "1920x1200*1.5")]
     [InlineData("qps-ploc", "night", "1280x800")]
-    public async Task UsersAreAddedAndDeleted(string language, string theme, string output)
-    {
-        // As in CI: the page never shows root, so it looks different there.
-        Assert.SkipWhen(You("").Uid == 0, "Runs as root.");
-        var program = HeadlessCompositor.Program;
-        Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
-        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
-        var shots = Environment.GetEnvironmentVariable("REIKA_SHOTS") is { Length: > 0 } keep ? keep : null;
-        string Shot(string name) => shots is null ? "wait 600" : $"screenshot {Path.Combine(shots, $"user-{language}-{name}.png")}\nwait 1500";
-        const string back = "key shift down\nkey tab\nkey shift up";
+    public Task AUserIsAdded(string language, string theme, string output) =>
         // Without a reader, the buttons are in view. Typed: a name, then "hi" twice.
-        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
-            wait-windows 1 30000
-            wait 2000
-            button 0 maximize
-            wait 1000
+        OnTheUsersPage(language, theme, output, $"""
             click 440 579
             wait 1000
             key 44
@@ -280,39 +269,78 @@ public sealed class WindowTests
             key enter
             key 35
             key 23
-            {Shot("add")}
+            {UserShot(language, "add")}
             key enter
-            wait 1500
+            """, "page users: add a user: Done",
+            accounts => Assert.Contains(accounts.Users, u => u is { Login: "zoe", Name: "zoe", Type: 0, Hash: not null }));
+
+    /// <summary>
+    /// A user made standard, and deleted with their files after the second
+    /// question, with the keyboard alone in the dialog.
+    /// </summary>
+    [Theory]
+    [InlineData("en-US", "night", "1280x800")]
+    [InlineData("ja-JP", "smog", "1920x1200*1.5")]
+    [InlineData("qps-ploc", "night", "1280x800")]
+    public Task AUserIsDeleted(string language, string theme, string output) =>
+        OnTheUsersPage(language, theme, output, $"""
             click 800 529
-            wait 1000
-            {Shot("manage")}
-            {back}
-            {back}
-            {back}
+            wait 1500
+            {UserShot(language, "manage")}
+            {TabBack}
+            {TabBack}
+            {TabBack}
             key enter
-            wait 1000
-            {back}
-            {back}
+            wait 3000
+            {TabBack}
+            {TabBack}
             key enter
             wait 500
-            {Shot("password")}
+            {UserShot(language, "password")}
             key tab
             key tab
             key enter
             wait 500
-            {back}
+            {TabBack}
             key enter
             wait 500
-            {Shot("delete")}
-            {back}
+            {UserShot(language, "delete")}
+            {TabBack}
             key 57
             key tab
             key tab
             key enter
             wait 500
-            {Shot("files")}
+            {UserShot(language, "files")}
             key tab
             key enter
+            """, "page users: delete a user with files: Done",
+            accounts =>
+            {
+                Assert.Equal(["operator", "dixie"], accounts.Users.Select(u => u.Login));
+                Assert.Equal("DeleteUser with files", accounts.Calls[^1]);
+                // Three back from "Close": the account type.
+                Assert.Contains("SetAccountType", accounts.Calls);
+            });
+
+    /// <summary>
+    /// Runs a script on the Users page with two other users, until the app
+    /// says <paramref name="done"/>. Every text is translated and whole, and
+    /// nobody's name is in the log.
+    /// </summary>
+    static async Task OnTheUsersPage(string language, string theme, string output, string script, string done, Action<AccountStandIn> check)
+    {
+        // As in CI: the page never shows root, so it looks different there.
+        Assert.SkipWhen(You("").Uid == 0, "Runs as root.");
+        var program = HeadlessCompositor.Program;
+        Assert.SkipWhen(program is null, "No reika-comp: set REIKA_COMP, or build the reika-comp checkout beside this one.");
+        Assert.SkipWhen(PrivateBus.Daemon is null, "No dbus-daemon.");
+        using var comp = await HeadlessCompositor.StartAsync(program!, outputs: [output], script: $"""
+            wait-windows 1 30000
+            wait 2000
+            button 0 maximize
+            wait 1000
+            {script}
             wait 120000
             """, settings: Settings);
         await using var bus = await PrivateBus.StartAsync();
@@ -330,14 +358,9 @@ public sealed class WindowTests
             new Dictionary<string, string> { [Reika.UI.TextAudit.Variable] = "1" });
         try
         {
-            await WaitFor(said, app, l => l == "page users: add a user: Done");
-            Assert.Contains(accounts.Users, u => u is { Login: "zoe", Name: "zoe", Type: 0, Hash: not null });
-            await WaitFor(said, app, l => l == "page users: delete a user with files: Done");
+            await WaitFor(said, app, l => l == done);
             await Task.Delay(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
-            Assert.Equal(["operator", "dixie", "zoe"], accounts.Users.Select(u => u.Login));
-            Assert.Equal("DeleteUser with files", accounts.Calls[^1]);
-            // Three back from "Close": the account type.
-            Assert.Contains("SetAccountType", accounts.Calls);
+            check(accounts);
             lock (said)
             {
                 Assert.DoesNotContain(said, l => l.StartsWith("text: cut ", StringComparison.Ordinal) || l.StartsWith("stderr: ", StringComparison.Ordinal));
